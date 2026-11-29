@@ -30,6 +30,8 @@ The existing account-first flow now explains the 9–15 trip eligibility and pre
 
 **Application release and live verification.** At this pre-promotion checkpoint, protected application checks, anonymous production clicks and the controlled inbox, returning-parent and owner readbacks are outstanding. Their dated receipts belong to this same task.
 
+[Fishing application PR 253](https://github.com/sdratler/inner-leadership/pull/253) tracks the release. The production build at `7daceae0e97dbe80d9bd966f6713577afcac3515` passed the normal 320, 390 and 1440 pixel reviews. The enlarged-text check found that the language controls crowded the menu at 320 pixels. The release candidate reduces the inline padding of those links during text reflow while retaining their tap targets. The older inquiry, gateway cookies, and stored purchase or participation terms received no permission changes.
+
 
 ## 27 November 2026 — Fishing trip photo and release integration
 

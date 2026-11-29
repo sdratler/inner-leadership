@@ -276,6 +276,7 @@
  .page[data-text-reflow=true] .heroText h1{letter-spacing:-.03em}
  .page[data-text-reflow=true] .faqs summary{padding-inline-end:.25em}
  .page[data-text-reflow=true] .headerInner{padding-inline:6px;gap:4px}
+ .page[data-text-reflow=true] .languages .nativeLanguage{padding-inline:3px}
 }
 @media(min-width:1000px) and (max-height:480px) and (orientation:landscape){
  .hero{display:flex;flex-direction:column;block-size:auto}
