@@ -112,7 +112,7 @@ export function AcademyPastTrips({ locale, mainDomain = false }: { locale: Local
     >
       <div className={styles.sectionHeading}>
         <h2 id="current-past-title">{t.past}</h2>
-        <p className={styles.audience}>{t.audience}</p>
+        <p className={styles.audience}>{t.audience} <bdi dir="ltr">9–15</bdi></p>
       </div>
       <div className={styles.galleryTitle} aria-live={advancing ? 'off' : 'polite'}>
         <h3>{current.type === 'video' ? t.canal : t.seminar}</h3>
@@ -322,9 +322,7 @@ export function AcademyCurrentContent({
             >
               <summary>
                 <span className={styles.question}>{q}</span>
-                <span className={styles.glyph} aria-hidden="true">
-                  +
-                </span>
+                <span className={styles.glyph} aria-hidden="true" />
               </summary>
               <p>{a}</p>
             </details>
@@ -357,9 +355,7 @@ export function AcademyCurrentContent({
           <details id="privacy" data-privacy-source-version={privacy.version}>
             <summary>
               <span className={styles.question}>{t.privacy}</span>
-              <span className={styles.glyph} aria-hidden="true">
-                +
-              </span>
+              <span className={styles.glyph} aria-hidden="true" />
             </summary>
             <div tabIndex={0} role="region" aria-label={t.privacy}>
               {privacy.paragraphs.slice(2).map((p) => (
@@ -370,9 +366,7 @@ export function AcademyCurrentContent({
           <details id="terms" data-participation-source="ALIGNMENT-01/DECISIONS-07">
             <summary>
               <span className={styles.question}>{t.participation}</span>
-              <span className={styles.glyph} aria-hidden="true">
-                +
-              </span>
+              <span className={styles.glyph} aria-hidden="true" />
             </summary>
             <div tabIndex={0} role="region" aria-label={t.participation}>
               {['payment', 'cancellation', 'weather', 'media', 'safety'].map((key) => {

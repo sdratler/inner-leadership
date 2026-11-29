@@ -14,7 +14,7 @@ export const currentFishingContact = (locale: 'en' | 'he') =>
 export const academyCurrentCopy = {
   en: {
     reserve: 'Reserve a Spot Now',
-    audience: 'Fishing Adventures for Boys 9–15',
+    audience: 'Fishing Adventures for Boys',
     past: 'Past Trips',
     canal: 'Canal Fishing',
     canalDate: 'Friday, 11/27/26',
@@ -108,7 +108,7 @@ export const academyCurrentCopy = {
   },
   he: {
     reserve: 'שריינו מקום עכשיו',
-    audience: 'טיולי דיג לבנים בגילי 9–15',
+    audience: 'טיולי דיג לבנים בגילי',
     past: 'טיולים קודמים',
     canal: 'דיג בתעלה',
     canalDate: 'יום שישי, 27.11.26',

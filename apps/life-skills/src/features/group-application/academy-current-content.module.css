@@ -195,8 +195,17 @@
   font-weight: 400;
   flex: none;
 }
-.faqs details[open] .glyph {
-  transform: rotate(45deg);
+.glyph::before {
+  content: '+';
+}
+.audience bdi {
+  white-space: nowrap;
+}
+.current details[open] > summary > .glyph[aria-hidden='true'] {
+  transform: none;
+}
+.current details[open] > summary > .glyph::before {
+  content: '−';
 }
 .faqs details > p {
   font-size: 16px;
