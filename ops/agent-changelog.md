@@ -1,5 +1,26 @@
 # Verified engineering changes
 
+## 29 November 2026 — Family registration before activation and link recovery
+
+JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / FORM-FIRST-01 updates the registration order adopted in ALIGNMENT-01 / CLARIFICATION-01. The existing Fishing checkout started at `add0a8342c20769e1895f47150610f40f02c9692` on `codex/fishing-form-first-recovery-20261129`.
+
+**Source read.** The owner requested a family and date form first, access by email afterward, and visible link recovery. The November 10 owner-workspace audit identifies the separate shared practitioner calendar. Both English and Hebrew production baselines still showed the earlier activation-only form at mobile and desktop widths. The owner will verify delivery to their own inbox.
+
+| Fishing owner | Consumed revision |
+| --- | --- |
+| Fishing source route | `AHj4eMTp_oCsFZuJYNH5ZNHBxDzPc6tfEXB3Nb42NgG_aM8P-RTQ5o8mJ3RrEJXMTwXp51U-tVkONrZqkNuBZzcHxwKUm3noSgkZ8cU3jBg` |
+| Product | `AHj4eMRbgXIbQT28JX1plcBkrfWoRFsEdhddVT_-ZtpfJZBoQDygmK7A2RH0s2itdrnBRbKcOD7kaBJKuQHLXz8VwnkluDaHHHvCHXm_qmw` |
+| Architecture | `AHj4eMRzZaiVpQbWy-OoBlqlkHjK3PBPfqMhP2YXDSczLysXHWH4yKFlrJacYg0KgZJGPYlJTTHOIHZDr-RYa-DIV2SoQuCxjCufFUcUoKw` |
+| UI | `AHj4eMSLsH2IbVBMXbVo9J27xqC5Qjq8b3_ViP1XzSU30NiL1wDQO_O4PxnPot1mTBooAqCfYZdB3B-nhgmqBYL2uq2oR3xUdHX25oCswdM` |
+| Website | `AHj4eMRAHsz6nTZkVbouVFOB41lYTGOdWzVsk8FIwtT9CRZtJYH1Sc_pWhTmgXyIk_pnuzqhgoAPmm-9niKnlOh62bgxSG1uHk7ojaiFdy8` |
+| Fishing continuation | `AHj4eMR-4rFNiP2o0yLD_EuwFIfxcd3RrkfhPQJvE0rXxdQiNJ2-tmGP2Y_tM6UxzYNndrc8hHdLL9py-zSQFeS5IUCp6jVrZDYcY1t5Q7Y` |
+| Current decisions, transition log and Technology | `AHj4eMQqoR6bKnvXfmSq4tSCiooCIH4uoi4vVnB1OezRVTe9pEA50xyNGOoSl7a7GAgXlnqqP_TQQr8-cByJTVPB4g15Cy3E38jIU9qNWjM` |
+| Delivery and November 10 audit | `AHj4eMQg9eLDXCnngVceK0c7G-PtLm8serthe63vpiUKSO_oo-TQASPFhXm7a5Vya8IDmAP3nf6OTWYEDCD7RVV8_jK5rQi-l1n2r3mua2o` |
+
+**Implemented and locally exercised.** The English and Hebrew form saves encrypted family information and optional Sunday preferences before activation. Native email recovery covers a missing or expired invitation and established Fishing parent accounts. Fresh sign-in restores the submitted form for private confirmation, matching to an existing child, or dismissal. The browser pilot followed an expired invitation through a new password and sign-in, confirmed the submitted family, requested active-account recovery, signed back in and read the same Sunday in the owner component. The pilot used an isolated SQL database and captured email. It created no departure or payment. The November 28 production pilot and its December 13 owner verification remain separately documented below.
+
+**Release status at this checkpoint.** Local implementation is ready for protected application review. Production promotion, migration readback and anonymous live checks require their own release receipt.
+
 ## 28 November 2026 — Connect Fishing reservations to the parent portal
 
 JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / ALIGNMENT-01 / CLARIFICATION-01. DECISIONS-08 preserves the pier hero. The accepted DECISIONS-07 copy and MEDIA-01 govern the sections below it.

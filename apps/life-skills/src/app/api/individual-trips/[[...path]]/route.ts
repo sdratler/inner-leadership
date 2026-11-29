@@ -3,6 +3,7 @@ import { individualTripsRuntime } from '@/features/individual-trips/runtime.ts';
 import { scheduleRegistrationDelivery } from '@/features/individual-trips/registration-mail.ts';
 import { canonicalForwardedRequest } from '@/features/integration/canonical-forwarded-request.ts';
 import { failureResponse } from '@/lib/http/json.ts';
+import { tripFailureResponse } from '@/features/individual-trips/http.ts';
 import { AppError } from '@/lib/errors.ts';
 import { newRequestId } from '@/lib/ids.ts';
 import { deliverTripOperationalMail } from '@/features/individual-trips/operational-mail.ts';
@@ -24,7 +25,7 @@ async function handle(request:Request){
   try{await scheduleRegistrationDelivery(canonical,response,runtime.identity,process.env,after,runtime.registrationAdmission);}catch{console.error('FISHING_REGISTRATION_SCHEDULING_FAILED');}
   scheduleOperational(runtime);
   return response;
- }catch{return failureResponse(new AppError('UNAVAILABLE'),newRequestId());}
+ }catch{return tripFailureResponse(new AppError('UNAVAILABLE'),newRequestId());}
 }
 function scheduleOperational(runtime:Awaited<ReturnType<typeof individualTripsRuntime>>){
  if(!runtime.operationalAdmission)return;

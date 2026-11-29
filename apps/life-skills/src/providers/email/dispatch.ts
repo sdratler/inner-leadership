@@ -152,7 +152,18 @@ export async function pruneAuthEphemera(store:IdentityStore,config:IdentityConfi
  await store.transaction(async tx=>{
   await lockWorkspace(tx,config.workspaceId);
   await tx.query("UPDATE ls_identity.auth_mail_outbox SET state='canceled',payload_ciphertext=NULL,completed_at=$2 WHERE workspace_id=$1 AND state='queued' AND expires_at<=$2",[config.workspaceId,now]);
-  await tx.query("UPDATE ls_identity.auth_tokens SET revoked_at=COALESCE(revoked_at,$2),target_email_ciphertext=NULL,target_email_blind=NULL WHERE workspace_id=$1 AND expires_at<=$2",[config.workspaceId,now]);
+  const fishing=await one<{relation:string|null}>(tx,"SELECT to_regclass('ls_individual_trips.registration_receipts')::text AS relation");
+  if(fishing?.relation){
+   // Expiry still makes these tokens unusable. Retain its distinction from an
+   // intentional revocation for exact receipt-bound Fishing recovery. Never
+   // clear a prior revocation or revive a used/unknown/operator-issued token.
+   await tx.query(`UPDATE ls_identity.auth_tokens t SET revoked_at=COALESCE(t.revoked_at,$2),target_email_ciphertext=NULL,target_email_blind=NULL
+    WHERE t.workspace_id=$1 AND t.expires_at<=$2 AND NOT(t.purpose='invite' AND t.used_at IS NULL AND t.revoked_at IS NULL AND EXISTS(
+     SELECT 1 FROM ls_individual_trips.registration_receipts r JOIN ls_identity.auth_mail_outbox m
+      ON m.workspace_id=r.workspace_id AND m.id=r.outbox_id AND m.account_id=r.account_id AND m.kind='invite'
+     WHERE r.workspace_id=t.workspace_id AND r.account_id=t.account_id AND r.version='fishing-adult-registration-v1' AND m.token_digest=t.token_digest
+    ))`,[config.workspaceId,now]);
+  }else await tx.query("UPDATE ls_identity.auth_tokens SET revoked_at=COALESCE(revoked_at,$2),target_email_ciphertext=NULL,target_email_blind=NULL WHERE workspace_id=$1 AND expires_at<=$2",[config.workspaceId,now]);
   await tx.query("DELETE FROM ls_identity.preauth_sessions WHERE workspace_id=$1 AND expires_at<$2",[config.workspaceId,now]);
   await tx.query("DELETE FROM ls_identity.sessions WHERE workspace_id=$1 AND expires_at<$2",[config.workspaceId,dayAgo]);
   await tx.query("DELETE FROM ls_identity.reset_requests WHERE workspace_id=$1 AND created_at<$2",[config.workspaceId,dayAgo]);

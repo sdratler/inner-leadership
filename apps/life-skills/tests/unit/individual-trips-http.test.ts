@@ -48,12 +48,12 @@ function request(path: string, body?: unknown, credentials?: { token: string }, 
 const profile = { guardianName: 'Synthetic Parent', phone: '+13055550123', pickupAreas: ['boca'], contactConsent: true, marketingConsent: false };
 const enrollCommand = () => ({ type: 'household.create', operationId: randomUUID(), expectedRevision: 0, profile });
 async function enroll(actor: Actor) { return trips.execute(actor, enrollCommand(), true); }
-async function publicRequest(body: unknown, headers: Record<string, string> = {}) {
+async function publicRequest(body: unknown, headers: Record<string, string> = {}, path='/api/individual-trips/register') {
   const preauth = await auth.preauth();
-  return request('/api/individual-trips/register', body, undefined, { Cookie: `__Host-ls-preauth=${preauth.token}`, 'X-CSRF-Token': preauth.csrf, ...headers });
+  return request(path, body, undefined, { Cookie: `__Host-ls-preauth=${preauth.token}`, 'X-CSRF-Token': preauth.csrf, ...headers });
 }
 const registrationInput = (email = `synthetic-${randomUUID()}@example.invalid`) => ({ operationId: randomUUID(), email, displayName: 'Synthetic Parent', locale: 'en', adultConfirmed: true });
-type Body<T = unknown> = { ok: boolean; data?: T; error?: { code: string }; requestId: string };
+type Body<T = unknown> = { ok: boolean; data?: T; error?: { code: string }; requestId: string; serverTime: string };
 async function body<T = unknown>(response: Response): Promise<Body<T>> { return await response.json() as Body<T>; }
 
 beforeAll(async () => {
@@ -62,6 +62,7 @@ beforeAll(async () => {
   const demo = await readFile(new URL('../../migrations/0097_ls_demo_provenance.sql', import.meta.url), 'utf8'); await db.exec(demo.slice(0, demo.indexOf('-- The calendar relay')));
   await db.exec(await readFile(new URL('../../src/features/individual-trips/schema.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../../src/features/individual-trips/registration-schema.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../src/features/individual-trips/intake-schema.sql', import.meta.url), 'utf8'));
 }, 25000);
 beforeEach(async () => { now = Date.now(); ownerAction.mockClear(); await db.exec('TRUNCATE ls_identity.workspaces CASCADE; TRUNCATE ls_identity.rate_counters'); await db.query('INSERT INTO ls_identity.workspaces(id) VALUES($1)', [workspace]); });
 afterAll(async () => { try { expect(network).not.toHaveBeenCalled(); await db.close(); } finally { vi.unstubAllGlobals(); } });
@@ -123,12 +124,32 @@ describe('individual trips HTTP native-session boundary', () => {
     const method = await http.handle(new Request(origin + '/api/individual-trips', { method: 'DELETE' })); expect(method.status).toBe(404);
     const query = await http.handle(request('/api/individual-trips?householdId=' + randomUUID(), undefined, owner)); expect(query.status).toBe(400);
     const content = await http.handle(new Request(origin + '/api/individual-trips', { method: 'POST', headers: { Origin: origin, Cookie: `__Host-ls-session=${owner.token}`, 'X-CSRF-Token': sessions.csrf(owner.token), 'Content-Type': 'text/plain' }, body: 'synthetic' }));
-    expect(content.status).toBe(415); const result = await body(content); expect(Object.keys(result).sort()).toEqual(['error', 'ok', 'requestId']); expect(result.error?.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(content.status).toBe(415); const result = await body(content); expect(Object.keys(result).sort()).toEqual(['error', 'ok', 'requestId', 'serverTime']); expect(result.error?.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(new Date(result.serverTime).toISOString()).toBe(result.serverTime);
     expect(tripCookie(new Request(origin, { headers: { Cookie: 'other=synthetic' } }), '__Host-ls-session')).toBeUndefined();
   });
 });
 
 describe('free registration preauth and native limits', () => {
+  it('keeps resend neutral and allows only the signed-in parent to review or dismiss their form', async () => {
+    const parent=await account(),clientId=randomUUID(),input={...registrationInput(parent.email),intake:{profile,
+      children:[{clientId,name:'Browser fixture',age:9,mediaUse:false,ownsRod:false,fishingExperience:''}],availability:[]}};
+    const submitted=await http.handle(await publicRequest(input));
+    expect(submitted.status).toBe(202);const accepted=await body(submitted);
+    expect(new Date(accepted.serverTime).toISOString()).toBe(accepted.serverTime);expect(accepted.data).toEqual({accepted:true});
+    const intake='/api/individual-trips/intake',dismiss=intake+'/dismiss',resend='/api/individual-trips/resend';
+    expect((await http.handle(request(intake))).status).toBe(401);
+    const current=await http.handle(request(intake,undefined,parent));expect(current.status).toBe(200);
+    expect((await body<{drafts:{operationId:string}[]}>(current)).data?.drafts.map(row=>row.operationId)).toEqual([input.operationId]);
+    expect((await http.handle(request(dismiss,{operationId:input.operationId},parent,{'X-CSRF-Token':''}))).status).toBe(403);
+    expect((await http.handle(request(dismiss,{operationId:input.operationId},parent))).status).toBe(200);
+    expect((await body<{drafts:unknown[]}>(await http.handle(request(intake,undefined,parent)))).data?.drafts).toEqual([]);
+    expect(await count('ls_individual_trips.memberships')).toBe(0);
+    const recovery={email:'unused@example.invalid',operationId:randomUUID(),locale:'en'};
+    expect((await http.handle(request(resend,recovery))).status).toBe(403);
+    const received=await http.handle(await publicRequest(recovery,{},resend));expect(received.status).toBe(202);
+    expect((await body(received)).data).toEqual({accepted:true});expect(await count('ls_identity.auth_mail_outbox')).toBe(0);
+  });
   it('requires real unexpired preauth and its matching CSRF, with no identity or household side effects on failure', async () => {
     const input = registrationInput();
     const absent = await http.handle(request('/api/individual-trips/register', input)); expect(absent.status).toBe(403);

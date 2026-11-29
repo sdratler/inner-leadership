@@ -16,7 +16,7 @@ export async function tripDatabase(){
  const store:IdentityStore={transaction:work=>db.transaction(tx=>work({query:async<T extends object>(sql:string,values:readonly unknown[]=[]) =>(await tx.query<T>(sql,[...values])).rows}))};
  await db.exec(await readFile(new URL('../../migrations/0010_ls_identity_cases_20260906.sql',import.meta.url),'utf8'));
  const demo=await readFile(new URL('../../migrations/0097_ls_demo_provenance.sql',import.meta.url),'utf8');await db.exec(demo.slice(0,demo.indexOf('-- The calendar relay')));
- for(const name of ['schema.sql','registration-schema.sql'])await db.exec(await readFile(new URL('../../src/features/individual-trips/'+name,import.meta.url),'utf8'));
+ for(const name of ['schema.sql','registration-schema.sql','intake-schema.sql'])await db.exec(await readFile(new URL('../../src/features/individual-trips/'+name,import.meta.url),'utf8'));
  await db.query('INSERT INTO ls_identity.workspaces(id) VALUES($1)',[workspace]);
  async function account(role:'practitioner'|'parent'='parent'){
   const id=asId(randomUUID(),'account'),person=asId(randomUUID(),'person'),token=opaqueToken(),email=`synthetic-${id}@example.invalid`,expiresAt=new Date(clock.now().getTime()+86400000);

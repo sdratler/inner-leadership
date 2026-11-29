@@ -1,17 +1,26 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppliedMigration, Migration } from './migration-plan.ts';
-import { individualTripUpgradePlan, INDIVIDUAL_TRIP_MIGRATION } from './individual-trip-migration.ts';
+import { individualTripUpgradePlan, individualTripIntakeUpgradePlan, INDIVIDUAL_TRIP_MIGRATION, INDIVIDUAL_TRIP_INTAKE_MIGRATION } from './individual-trip-migration.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const tripReleaseProof = z.strictObject({
+// The 0153 isolated restore and deployed catalog used this exact fingerprint.
+export const INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256 = '754dfadf2c867467dab660c31840fdf25f2f30d72823d47c314b2e17481b3d02';
+export const INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256 = 'c2d01bcc0332f9b257647584d8c013cd0db477885b0d9689ae60490319d11a2e';
+const recovery = z.strictObject({archiveSha256:digest, systemId:z.string().regex(/^\d+$/),
+  verifiedAt:z.iso.datetime(), beforeLedgerSha256:digest, afterCatalogSha256:digest, rollbackVerified:z.literal(true)});
+const proofFields = {
   commit: z.string().regex(/^[a-f0-9]{40}$/), databaseBindingSha256: digest, caSha256: digest,
-  systemId: z.literal('7682781321794240577'), migrationSha256: z.literal(INDIVIDUAL_TRIP_MIGRATION.sha256),
+  systemId: z.literal('7682781321794240577'),
   backup: z.strictObject({archiveSha256:digest, readbackAt:z.iso.datetime()}),
-  restore: z.strictObject({archiveSha256:digest, systemId:z.string().regex(/^\d+$/),
-    verifiedAt:z.iso.datetime(), beforeLedgerSha256:digest, afterCatalogSha256:digest, rollbackVerified:z.literal(true)}),
   expiresAt:z.iso.datetime(),
-});
+};
+export const tripReleaseProof = z.discriminatedUnion('migrationSha256',[
+  z.strictObject({...proofFields,migrationSha256:z.literal(INDIVIDUAL_TRIP_MIGRATION.sha256),restore:recovery}),
+  z.strictObject({...proofFields,migrationSha256:z.literal(INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256),
+    restore:recovery.extend({beforeCatalogSha256:z.literal(INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256),rollbackCatalogSha256:digest,
+      rollbackLedgerSha256:digest,previousTablesUnchanged:z.literal(true)})}),
+]);
 export type TripReleaseProof = z.infer<typeof tripReleaseProof>;
 export const tripDigest = (value:string) => createHash('sha256').update(value).digest('hex');
 export interface TripReleaseClient {
@@ -24,15 +33,22 @@ export function validateTripProof(proof:TripReleaseProof, target:{mergedCommit:s
       || backupAt>restoredAt || restoredAt>now || now-backupAt>7*86400000 || expiresAt<=now || expiresAt>restoredAt+86400000) {
     throw Error('TRIP_RELEASE_RECOVERY_PROOF_MISMATCH');
   }
+  if(proof.migrationSha256===INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256
+      && (proof.restore.beforeCatalogSha256!==proof.restore.rollbackCatalogSha256
+        || proof.restore.beforeLedgerSha256!==proof.restore.rollbackLedgerSha256
+        || proof.restore.afterCatalogSha256!==INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256)) {
+    throw Error('TRIP_RELEASE_RECOVERY_PROOF_MISMATCH');
+  }
 }
 
 /** Definitions are sorted by PostgreSQL before hashing. Include keys, FK actions,
  * defaults, column nullability, indexes and any triggers without reading rows. */
-export async function tripReleaseCatalog(db:TripReleaseClient) {
+export async function tripReleaseCatalog(db:TripReleaseClient,scope:'all'|'before-intake'='all') {
   const {rows}=await db.query<{kind:string;name:string;definition:string}>(`
     WITH relations AS (
       SELECT c.oid,c.relname,c.relpersistence,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='ls_individual_trips' AND c.relkind IN ('r','p','v','m','f','S')
+        ${scope==='before-intake'?"AND c.relname NOT IN ('pending_intakes','recovery_requests')":''}
     ), entries AS (
       SELECT 'relation' AS kind, relname::text AS name, relkind::text || relpersistence::text AS definition FROM relations
       UNION ALL SELECT 'column',r.relname||'.'||a.attname,concat_ws('|',a.attnum,format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid))
@@ -49,17 +65,29 @@ export async function tripReleaseCatalog(db:TripReleaseClient) {
  * abort before application. Retrying after a committed migration is read-only. */
 export async function releaseTripTables(db:TripReleaseClient,files:readonly Migration[],proof:TripReleaseProof,apply:boolean) {
   const history=(await db.query<AppliedMigration>('SELECT name,checksum FROM ls_control.migrations ORDER BY name')).rows;
-  const {installed,trip}=individualTripUpgradePlan(files,history);
+  const intake=proof.migrationSha256===INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256;
+  const {installed,trip}=intake?individualTripIntakeUpgradePlan(files,history):individualTripUpgradePlan(files,history);
   const predecessor=installed?history.slice(0,-1):history;
   if(tripDigest(JSON.stringify(predecessor))!==proof.restore.beforeLedgerSha256)throw Error('TRIP_RELEASE_BASELINE_MISMATCH');
   const exists=(await db.query<{present:boolean}>("SELECT to_regnamespace('ls_individual_trips') IS NOT NULL AS present")).rows[0]?.present;
-  if(exists!==installed)throw Error('TRIP_RELEASE_NAMESPACE_MISMATCH');
+  if(exists!==(intake||installed))throw Error('TRIP_RELEASE_NAMESPACE_MISMATCH');
+  if(intake && proof.migrationSha256===INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256) {
+    const before=await tripReleaseCatalog(db,'before-intake');
+    if(before.tables!==9 || before.sha256!==proof.restore.beforeCatalogSha256)throw Error('TRIP_RELEASE_PREDECESSOR_CATALOG_MISMATCH');
+    const catalog=await tripReleaseCatalog(db);
+    if(catalog.tables!==(installed?11:9) || (!installed && catalog.sha256!==before.sha256))throw Error('TRIP_RELEASE_CATALOG_MISMATCH');
+  }
   if(!installed) {
     if(!apply)throw Error('TRIP_RELEASE_SCHEMA_PENDING');
     await db.query(trip.sql);
     await db.query('INSERT INTO ls_control.migrations(name,checksum) VALUES($1,$2)',[trip.name,trip.checksum]);
   }
+  if(proof.migrationSha256===INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256) {
+    const preserved=await tripReleaseCatalog(db,'before-intake');
+    if(preserved.tables!==9 || preserved.sha256!==proof.restore.beforeCatalogSha256)throw Error('TRIP_RELEASE_PREDECESSOR_CATALOG_MISMATCH');
+  }
   const catalog=await tripReleaseCatalog(db);
-  if(catalog.tables!==9 || catalog.sha256!==proof.restore.afterCatalogSha256)throw Error('TRIP_RELEASE_CATALOG_MISMATCH');
-  return {installed:true,applied:installed?0:1,catalogSha256:catalog.sha256,ledgerRows:predecessor.length+1};
+  if(catalog.tables!==(intake?11:9) || catalog.sha256!==proof.restore.afterCatalogSha256
+      || (intake && catalog.sha256!==INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256))throw Error('TRIP_RELEASE_CATALOG_MISMATCH');
+  return {installed:true,applied:installed?0:1,migrationName:trip.name,migrationSha256:trip.checksum,catalogSha256:catalog.sha256,ledgerRows:predecessor.length+1};
 }

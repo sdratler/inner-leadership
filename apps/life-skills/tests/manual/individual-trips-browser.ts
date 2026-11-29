@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium,expect } from '@playwright/test';
 import { tripDatabase } from '../fixtures/individual-trips-database.ts';
 import { IndividualTripsHttp } from '../../src/features/individual-trips/http.ts';
-import { IndividualTripRegistrationService } from '../../src/features/individual-trips/registration-service.ts';
+import { IndividualTripRegistrationService, INDIVIDUAL_TRIP_REGISTRATION_VERSION } from '../../src/features/individual-trips/registration-service.ts';
+import {deliverRegistrationMail} from '../../src/features/individual-trips/registration-mail.ts';
+import type {TripHousehold} from '../../src/features/individual-trips/contract.ts';
+import {upcomingSundayDates} from '../../src/features/individual-trips/config.ts';
 import { IndividualTripOwnerActions } from '../../src/features/individual-trips/owner-actions.ts';
 import { IdentityAuthService } from '../../src/features/identity/auth-service.ts';
 import { IdentitySessions } from '../../src/features/identity/session-adapter.ts';
@@ -17,10 +20,11 @@ import { PostgresIdentityRateStore } from '../../src/features/identity/rate-stor
 import { durableAuditSink } from '../../src/features/identity/history.ts';
 import { CaseService } from '../../src/features/cases/service.ts';
 import { SESSION_COOKIE } from '../../src/lib/security/session.ts';
-import { blindEmail,unseal } from '../../src/features/identity/crypto.ts';
+import { blindEmail,hashPassword,unseal } from '../../src/features/identity/crypto.ts';
 import { processResetRequest } from '../../src/providers/email/dispatch.ts';
 
-const root=new URL('../../../../.private/trips-20261127/browser/',import.meta.url),f=await tripDatabase();
+const registrationOnly=process.argv.includes('--registration');
+const root=new URL(registrationOnly?'../../../../.private/form-first-20261129/browser/':'../../../../.private/trips-20261127/browser/',import.meta.url),f=await tripDatabase();
 await mkdir(root,{recursive:true});
 const services={auth:new IdentityAuthService(f.store,f.config,f.clock),sessions:new IdentitySessions(f.store,f.config,f.clock),accounts:new IdentityAccountService(f.store,f.config,f.clock),preferences:new IdentityPreferenceService(f.store,f.config,f.clock),limits:new PostgresIdentityRateStore(f.store),audit:durableAuditSink(f.store),cases:new CaseService(f.store,f.config,f.clock)};
 const identity=new IdentityHttp(f.config,f.clock,services),actions=new IndividualTripOwnerActions(f.trips,null);
@@ -40,7 +44,7 @@ async function surface(role:'parent'|'owner'|'anonymous',locale='en',width=390,h
   const response=await (url.pathname.startsWith('/api/identity')?identity:http).handle(input);
   for(const cookie of response.headers.getSetCookie()){const pair=cookie.split(';')[0]!,separator=pair.indexOf('='),name=pair.slice(0,separator),value=pair.slice(separator+1);if(value)jar.set(name,value);else jar.delete(name);}
   const responseText=await response.text();
-  if(url.pathname==='/api/identity/reset/request'&&response.status===202){resetRequestId=JSON.parse(responseText).requestId;resetContext=headers.get('x-ls-auth-context');}
+  if(['/api/identity/reset/request','/api/individual-trips/resend'].includes(url.pathname)&&response.status===202){resetRequestId=JSON.parse(responseText).requestId;resetContext=headers.get('x-ls-auth-context');}
   await route.fulfill({status:response.status,contentType:'application/json',body:responseText});
  });
  await page.goto(role==='owner'?`http://localhost:3107/${locale}/dev/ui/trips?mode=owner`:`http://localhost:3107/${locale}/trips`);
@@ -55,6 +59,7 @@ async function shot(page:Awaited<ReturnType<typeof surface>>['page'],name:string
  expect(geometry.scroll).toBeLessThanOrEqual(geometry.width+1);expect(geometry.broken).toBe(0);results.push({name,...geometry});
 }
 try{
+ if(!registrationOnly){
  const {page,context}=await surface('parent');
  await page.getByRole('heading',{name:'Create your Fishing household'}).waitFor();
  await page.locator('input[name=guardianName]').fill('Synthetic Parent');await page.locator('input[name=pickupAreas]').fill('Boca Raton');
@@ -96,22 +101,83 @@ try{
   const parent=await surface('parent',locale,width!,height!);await parent.page.locator('#household').waitFor();await shot(parent.page,`parent-${locale}-${width}`);await parent.context.close();
   const owner=await surface('owner',locale,width!,height!);await owner.page.locator('#demand').waitFor();await shot(owner.page,`owner-${locale}-${width}`);await owner.context.close();
  }
- const anonymous=await surface('anonymous');await anonymous.page.getByRole('heading',{name:'Create your free parent account'}).waitFor();await shot(anonymous.page,'signup-en-390');
- await anonymous.page.locator('[name=displayName]').fill('New Synthetic Parent');await anonymous.page.locator('[name=email]').fill('new-synthetic-parent@example.invalid');await anonymous.page.locator('[name=adult]').check();await anonymous.page.getByRole('button',{name:'Request free account activation',exact:true}).click();await expect(anonymous.page.getByText('Request accepted.',{exact:false})).toBeVisible();
- const account=(await f.db.query<{id:string}>('SELECT id FROM ls_identity.accounts WHERE workspace_id=$1 AND email_blind=$2',[f.workspace,blindEmail('new-synthetic-parent@example.invalid',f.config.lookupKey)])).rows[0]!;
- const mail=(await f.db.query<{id:string;payload_ciphertext:string}>("SELECT id,payload_ciphertext FROM ls_identity.auth_mail_outbox WHERE workspace_id=$1 AND account_id=$2 AND kind='invite'",[f.workspace,account.id])).rows[0]!,activation=JSON.parse(unseal(mail.payload_ciphertext,`auth-mail:${f.workspace}:${mail.id}`,f.config.keyring));
- await anonymous.page.goto('http://localhost:3107/en/login?mode=invite&next=%2Fen%2Ftrips#token='+activation.token);await anonymous.page.getByRole('heading',{name:'Activate your account',exact:true}).waitFor();
- await anonymous.page.locator('[name=password]').fill('synthetic new password');await anonymous.page.locator('[name=confirmation]').fill('synthetic new password');await anonymous.page.locator('button[type=submit]').click();await anonymous.page.getByRole('heading',{name:'Sign in to Fishing Academy',exact:true}).waitFor();
- await anonymous.page.locator('[name=email]').fill('new-synthetic-parent@example.invalid');await anonymous.page.locator('[name=password]').fill('synthetic new password');await anonymous.page.locator('button[type=submit]').click();await expect(anonymous.page).toHaveURL('http://localhost:3107/en/trips');await anonymous.page.getByRole('heading',{name:'Create your Fishing household',exact:true}).waitFor();await shot(anonymous.page,'activated-parent-entry-en-390');
- await anonymous.page.locator('[name=guardianName]').fill('New Synthetic Parent');await anonymous.page.locator('[name=contactConsent]').check();await anonymous.page.locator('[name=adultJoin]').check();await anonymous.page.getByRole('button',{name:'Create my free household',exact:true}).click();await anonymous.page.getByRole('heading',{name:'Who is joining us?',exact:true}).waitFor();await expect(anonymous.page.getByRole('heading',{name:'Synthetic Boy',exact:true})).toHaveCount(0);
- expect((await f.db.query<{count:number}>('SELECT count(*)::int AS count FROM ls_cases.case_guardians WHERE account_id=$1',[account.id])).rows[0]!.count).toBe(0);
- await anonymous.page.evaluate(async()=>{const session=await(await fetch('/api/identity/session')).json();await fetch('/api/identity/logout',{method:'POST',headers:{'content-type':'application/json','x-csrf-token':session.data.csrfToken},body:'{}'});});
- await anonymous.page.goto('http://localhost:3107/en/login?next=%2Fen%2Ftrips');await anonymous.page.getByRole('button',{name:'Forgot password?',exact:true}).click();await anonymous.page.locator('[name=email]').fill('new-synthetic-parent@example.invalid');await anonymous.page.getByRole('button',{name:'Send reset email',exact:true}).click();await expect(anonymous.page.getByText('reset email is queued',{exact:false})).toBeVisible();
- const reset=anonymous.getReset();expect(reset.context).toBe('fishing-trips');expect(reset.requestId).toBeTruthy();const resetOutbox=await processResetRequest(f.store,f.config,f.clock,reset.requestId!);expect(resetOutbox).toBeTruthy();
- const resetMail=(await f.db.query<{payload_ciphertext:string}>('SELECT payload_ciphertext FROM ls_identity.auth_mail_outbox WHERE id=$1',[resetOutbox])).rows[0]!,resetPayload=JSON.parse(unseal(resetMail.payload_ciphertext,`auth-mail:${f.workspace}:${resetOutbox}`,f.config.keyring));
- await anonymous.page.goto('http://localhost:3107/en/login?mode=reset&next=%2Fen%2Ftrips#token='+resetPayload.token);await anonymous.page.getByRole('heading',{name:'Choose a new password',exact:true}).waitFor();await anonymous.page.locator('[name=password]').fill('synthetic reset password');await anonymous.page.locator('[name=confirmation]').fill('synthetic reset password');await anonymous.page.locator('button[type=submit]').click();await anonymous.page.getByRole('heading',{name:'Sign in to Fishing Academy',exact:true}).waitFor();await anonymous.page.locator('[name=email]').fill('new-synthetic-parent@example.invalid');await anonymous.page.locator('[name=password]').fill('synthetic reset password');await anonymous.page.locator('button[type=submit]').click();await expect(anonymous.page).toHaveURL('http://localhost:3107/en/trips');await anonymous.page.getByRole('heading',{name:'Who is joining us?',exact:true}).waitFor();await shot(anonymous.page,'reset-parent-entry-en-390');
- await anonymous.context.close();
- const enlarged=await surface('parent','he',375,667);await enlarged.page.locator('#household').waitFor();await enlarged.page.evaluate(()=>{const sizes=[...document.querySelectorAll<HTMLElement>('main *')].map(el=>[el,parseFloat(getComputedStyle(el).fontSize)] as const);for(const [el,size] of sizes)el.style.fontSize=size*2+'px';});await shot(enlarged.page,'parent-he-375-css-text200');await enlarged.page.keyboard.press('Tab');expect(await enlarged.page.evaluate(()=>document.activeElement?.tagName)).not.toBe('BODY');await enlarged.context.close();
+ }
+ const email='new-synthetic-parent@example.invalid', firstPassword='synthetic activation password', nextPassword='synthetic recovery password';
+ const first=await surface('anonymous'), page=first.page;
+ await page.getByRole('heading',{name:'Parent or guardian',exact:true}).waitFor();
+ await shot(page,'registration-en-390');
+ await page.getByLabel('Your full name').fill('New Synthetic Parent');
+ await page.locator('[name=email]').fill(email);
+ await page.getByLabel('Preferred pickup areas (optional)',{exact:false}).fill('Boca Raton');
+ await page.getByLabel('Child’s name').fill('Synthetic Family Pilot');
+ await page.getByLabel('Age',{exact:true}).fill('11');
+ await page.getByLabel('Media habits').selectOption('no');
+ await page.getByRole('button',{name:'Add a possible Sunday'}).click();
+ const sunday=upcomingSundayDates(new Date(),4)[2]!;
+ await page.getByLabel('Sunday date 1').fill(sunday);
+ await page.locator('[name=adultConfirmed]').check();await page.locator('[name=contactConsent]').check();
+ await page.getByRole('button',{name:'Save registration and email me a link'}).click();
+ await page.getByRole('heading',{name:'Check your email'}).waitFor();
+ const account=(await f.db.query<{id:string}>('SELECT id FROM ls_identity.accounts WHERE workspace_id=$1 AND email_blind=$2',[f.workspace,blindEmail(email,f.config.lookupKey)])).rows[0]!;
+ expect((await f.db.query<{n:number}>('SELECT count(*)::int AS n FROM ls_individual_trips.pending_intakes WHERE account_id=$1 AND claimed_at IS NULL',[account.id])).rows[0]!.n).toBe(1);
+ expect((await f.db.query('SELECT 1 FROM ls_individual_trips.memberships WHERE account_id=$1',[account.id])).rows).toHaveLength(0);
+ async function sentActivation(){
+  let link:URL|undefined;
+  const row=(await f.db.query<{id:string}>("SELECT request_id AS id FROM ls_individual_trips.registration_receipts WHERE account_id=$1 AND delivery_state='queued' ORDER BY created_at DESC LIMIT 1",[account.id])).rows[0]!;
+  const databaseUrl='postgresql://local-test-only';
+  const store={...f.store,bindDatabaseTarget:(target:string)=>target===databaseUrl?f.store:null};
+  const env={LS_INDIVIDUAL_TRIPS_ENABLED:'true',LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ENABLED:'true',LS_INDIVIDUAL_TRIPS_WORKSPACE_ID:f.workspace,LS_AUTH_EMAIL_ENABLED:'true',LS_AUTH_EMAIL_PROVIDER:'gmail',LS_DATABASE_URL:databaseUrl,LS_AUTH_EMAIL_FROM:'office@bneineviimacademy.org',LS_AUTH_GOOGLE_CLIENT_ID:'synthetic-id',LS_AUTH_GOOGLE_CLIENT_SECRET:'synthetic-secret',LS_AUTH_GOOGLE_REFRESH_TOKEN:'synthetic-refresh'};
+  const result=await deliverRegistrationMail({store,config:f.config,clock:f.clock},row.id,env,{purpose:INDIVIDUAL_TRIP_REGISTRATION_VERSION,workspaceId:f.workspace,origin:f.origin,databaseUrl},before=>({send:async message=>{
+   before(message);expect(message.to).toBe(email);link=new URL(message.text.split('\n').find(line=>line.startsWith(f.origin+'/en/login?'))!);return{providerId:'synthetic-delivered'};
+  }}));
+  expect(result).toBe('sent');expect(link!.searchParams.get('next')).toBe('/en/trips');
+  return 'http://localhost:3107'+link!.pathname+link!.search+link!.hash;
+ }
+ const expiredLink=await sentActivation();
+ await first.context.close();
+ // A second browser and an expired first invitation exercise the actual return and recovery screens.
+ f.time.now=new Date(f.clock.now().getTime()+25*3600000);
+ const fresh=await surface('anonymous'), p=fresh.page;
+ await p.goto(expiredLink);
+ async function savePassword(value:string){await p.locator('[name=password]').fill(value);await p.locator('[name=confirmation]').fill(value);await p.locator('button[type=submit]').click();}
+ async function signIn(value:string){await p.locator('[name=email]').fill(email);await p.locator('[name=password]').fill(value);await p.getByRole('button',{name:'Sign in',exact:true}).click();}
+ await savePassword(firstPassword);await expect(p.getByRole('status')).toContainText('expired');
+ await p.getByRole('button',{name:'Resend link',exact:true}).click();await p.locator('[name=email]').fill(email);
+ await p.getByRole('button',{name:'Email me a new link'}).click();await expect(p.getByRole('status')).toContainText('Request received');
+ await p.goto(await sentActivation());await savePassword(firstPassword);
+ await p.getByRole('heading',{name:'Sign in to Fishing Academy'}).waitFor();await signIn(firstPassword);
+ await p.getByRole('heading',{name:'Review your saved registration'}).waitFor();
+ await expect(p.getByText('Synthetic Family Pilot · Age 11')).toBeVisible();await expect(p.getByText(sunday,{exact:false})).toBeVisible();
+ await p.getByRole('button',{name:'Confirm my family registration'}).click();await p.getByRole('heading',{name:'Who is joining us?'}).waitFor();
+ await expect(p.getByRole('heading',{name:'Synthetic Family Pilot'})).toBeVisible();await expect(p.getByText(sunday,{exact:false}).first()).toBeVisible();
+ await p.getByRole('button',{name:'Sign out',exact:true}).click();await p.getByRole('heading',{name:'Parent or guardian',exact:true}).waitFor();
+ f.time.now=new Date(f.clock.now().getTime()+61000);
+ await p.getByRole('link',{name:'Resend link',exact:true}).click();await p.locator('[name=email]').fill(email);await p.getByRole('button',{name:'Email me a new link'}).click();
+ await expect(p.getByRole('status')).toContainText('Request received');
+ const recovery=fresh.getReset();expect(recovery.requestId).toBeTruthy();
+ const resetOutbox=await processResetRequest(f.store,f.config,f.clock,recovery.requestId!);expect(resetOutbox).toBeTruthy();
+ const resetMail=(await f.db.query<{payload_ciphertext:string}>('SELECT payload_ciphertext FROM ls_identity.auth_mail_outbox WHERE id=$1',[resetOutbox])).rows[0]!;
+ const resetPayload=JSON.parse(unseal(resetMail.payload_ciphertext,`auth-mail:${f.workspace}:${resetOutbox}`,f.config.keyring));
+ await p.goto('http://localhost:3107/en/login?mode=reset&next=%2Fen%2Ftrips#token='+resetPayload.token);await savePassword(nextPassword);await p.getByRole('heading',{name:'Sign in to Fishing Academy'}).waitFor();await signIn(nextPassword);
+ await p.getByRole('heading',{name:'Synthetic Family Pilot'}).waitFor();await expect(p.getByText(sunday,{exact:false}).first()).toBeVisible();await fresh.context.close();
+ // The isolated page guard cannot see the browser-transport fixture's cookies.
+ // Authenticate the owner natively, then render the existing owner preview against that session.
+ await f.db.query('UPDATE ls_identity.accounts SET password_hash=$2 WHERE id=$1',[f.owner.actor.id,await hashPassword('synthetic owner password')]);
+ const ownerPreauth=await services.auth.preauth();
+ const ownerLogin=await services.auth.login(f.owner.email,'synthetic owner password',ownerPreauth.token,crypto.randomUUID());
+ f.owner.token=ownerLogin.token;
+ const owner=await surface('owner');
+ const family=owner.page.locator('#households details').filter({hasText:'New Synthetic Parent'});await family.locator('summary').click();
+ await expect(family.getByText(sunday,{exact:false})).toBeVisible();await expect(family.getByText('Interest saved')).toBeVisible();
+ const ownState=await owner.page.evaluate(async()=> (await (await fetch('/api/individual-trips')).json()).data.state);
+ expect(ownState.households.find((h:TripHousehold)=>h.ownerAccountId===account.id).availability).toHaveLength(1);
+ if(registrationOnly){expect(ownState.departures).toHaveLength(0);expect(ownState.offers).toHaveLength(0);}
+ await owner.context.close();
+ for(const [locale,width,height] of [['he',320,700],['en',1280,900],['he',1280,900]] as const){
+  const other=await surface('anonymous',locale,width,height);await other.page.locator('#family-registration').waitFor();await shot(other.page,'registration-'+locale+'-'+width);
+  await other.page.getByRole('link',{name:locale==='en'?'Resend link':'שליחת קישור חדש',exact:true}).click();await other.page.locator('input[type=email]').waitFor();await shot(other.page,'recovery-'+locale+'-'+width);await other.context.close();
+ }
+ if(!registrationOnly){const enlarged=await surface('parent','he',375,667);await enlarged.page.locator('#household').waitFor();await enlarged.page.evaluate(()=>{const sizes=[...document.querySelectorAll<HTMLElement>('main *')].map(el=>[el,parseFloat(getComputedStyle(el).fontSize)] as const);for(const [el,size] of sizes)el.style.fontSize=size*2+'px';});await shot(enlarged.page,'parent-he-375-css-text200');await enlarged.page.keyboard.press('Tab');expect(await enlarged.page.evaluate(()=>document.activeElement?.tagName)).not.toBe('BODY');await enlarged.context.close();}
  expect(errors).toEqual([]);await writeFile(new URL('report.json',root),JSON.stringify({scope:'Next component + native disposable PGlite APIs; no live provider or physical-phone claim',results,errors,passed:true},null,2));
  console.log(JSON.stringify({passed:true,screenshots:results.length,directory:root.pathname,scope:'native disposable SQL + rendered component'}));
 }finally{await browser.close();await f.db.close();}

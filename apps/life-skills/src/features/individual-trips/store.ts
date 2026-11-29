@@ -10,6 +10,7 @@ import { TRIP_VERSION,tripCommandSchema,isInternalTripCommand,type TripActor,typ
 import { initialTripState,applyTripCommand,projectTripState } from './engine.ts';
 import type { TripRuntimeConfig } from './config.ts';
 import { queueTripOperationalMail } from './operational-mail.ts';
+import { INDIVIDUAL_TRIP_INTAKE_VERSION, individualTripIntakeClaimSchema, individualTripIntakeSchema, type IndividualTripClaim, type IndividualTripIntake } from './intake-contract.ts';
 
 function stable(value:unknown):string {
  if(value===null||typeof value!=='object')return JSON.stringify(value);
@@ -18,6 +19,7 @@ function stable(value:unknown):string {
 }
 type StoredState={revision:number;payload:string};
 type Membership={householdId:string;state:'active'|'revoked'};
+type PendingIntakeRow={operationId:string;payload:string;claimedAt:Date|null};
 export type TripNativeGuard=(tx:SqlSession)=>Promise<void>;
 export class IndividualTripStore {
  constructor(readonly database:IdentityStore,readonly identity:IdentityConfig,readonly config:TripRuntimeConfig,readonly clock:IdentityClock,private readonly options:{queueMail?:boolean;onCommitted?:(actor:Actor,operationId:string)=>void}={}){
@@ -60,6 +62,98 @@ export class IndividualTripStore {
    return projectTripState(state,scope);
   });
  }
+ private intake(row:PendingIntakeRow,accountId:string):IndividualTripIntake{
+  try{
+   return individualTripIntakeSchema.parse(JSON.parse(unseal(row.payload,`trip-intake:${this.config.workspaceId}:${accountId}:${row.operationId}:${INDIVIDUAL_TRIP_INTAKE_VERSION}`,this.identity.keyring)));
+  }catch{throw new AppError('UNAVAILABLE');}
+ }
+ async pendingIntakes(actor:Actor):Promise<{drafts:{operationId:string;intake:IndividualTripIntake}[];revision:number}>{
+  return this.database.transaction(async tx=>{
+   await lockWorkspace(tx,this.identity.workspaceId);
+   const scope=await this.scope(tx,actor,true);if(scope.role!=='parent')throw new AppError('NOT_FOUND');
+   const state=await this.load(tx),family=state.households.find(row=>row.id===scope.householdId&&row.ownerAccountId===scope.accountId);
+   if(scope.householdId&&!family)throw new AppError('UNAVAILABLE');
+   const rows=await tx.query<PendingIntakeRow>(`SELECT operation_id AS "operationId",payload_ciphertext AS payload,claimed_at AS "claimedAt"
+    FROM ls_individual_trips.pending_intakes p WHERE workspace_id=$1 AND account_id=$2 AND version=$3 AND claimed_at IS NULL
+    AND NOT EXISTS(SELECT 1 FROM ls_individual_trips.operations o WHERE o.workspace_id=p.workspace_id AND o.operation_id=p.operation_id AND o.actor_account_id=p.account_id)
+    ORDER BY created_at,operation_id LIMIT 20`,[this.config.workspaceId,scope.accountId,INDIVIDUAL_TRIP_INTAKE_VERSION]);
+   return{drafts:rows.map(row=>({operationId:row.operationId,intake:this.intake(row,scope.accountId)})),revision:family?.revision??0};
+  });
+ }
+ async claimIntake(actor:Actor,raw:IndividualTripClaim):Promise<TripReply>{
+  const parsed=individualTripIntakeClaimSchema.safeParse(raw);if(!parsed.success)throw new AppError('INVALID_REQUEST');
+  const input=parsed.data,digest=createHmac('sha256',this.identity.lookupKey).update(stable({purpose:'fishing-trip-intake-claim-v1',actor:actor.id,input})).digest('hex');
+  const result=await this.database.transaction(async tx=>{
+   await lockWorkspace(tx,this.identity.workspaceId);
+   let scope=await this.scope(tx,actor,true);if(scope.role!=='parent')throw new AppError('NOT_FOUND');
+   const receipt=await one<{actorId:string;digest:string;reply:string}>(tx,'SELECT actor_account_id AS "actorId",request_digest AS digest,reply_ciphertext AS reply FROM ls_individual_trips.operations WHERE workspace_id=$1 AND operation_id=$2',[this.config.workspaceId,input.operationId]);
+   if(receipt){
+    if(receipt.actorId!==scope.accountId||receipt.digest!==digest)throw new AppError('CONFLICT');
+    return{...JSON.parse(unseal(receipt.reply,`trip-operation:${this.config.workspaceId}:${input.operationId}`,this.identity.keyring)) as TripReply,replayed:true};
+   }
+   const row=await one<PendingIntakeRow>(tx,`SELECT operation_id AS "operationId",payload_ciphertext AS payload,claimed_at AS "claimedAt"
+    FROM ls_individual_trips.pending_intakes WHERE workspace_id=$1 AND account_id=$2 AND operation_id=$3 AND version=$4 FOR UPDATE`,[this.config.workspaceId,scope.accountId,input.operationId,INDIVIDUAL_TRIP_INTAKE_VERSION]);
+   if(!row)throw new AppError('NOT_FOUND');if(row.claimedAt)throw new AppError('CONFLICT');
+   const intake=this.intake(row,scope.accountId),keys=Object.keys(input.childMapping),targets=Object.values(input.childMapping).filter((id):id is string=>id!==null);
+   if(keys.length!==intake.children.length||intake.children.some(child=>!Object.hasOwn(input.childMapping,child.clientId))||new Set(targets).size!==targets.length)throw new AppError('INVALID_REQUEST');
+   let state=await this.load(tx),family=state.households.find(item=>item.id===scope.householdId&&item.ownerAccountId===scope.accountId);
+   if(scope.householdId&&!family)throw new AppError('UNAVAILABLE');
+   if(input.expectedRevision!==(family?.revision??0))throw new AppError('CONFLICT');
+   if(targets.some(id=>!family?.children.some(child=>child.id===id)))throw new AppError('NOT_FOUND');
+   const at=this.clock.now(),wasMember=Boolean(family);
+   const apply=(fields:Record<string,unknown>)=>{
+    const expectedRevision=state.households.find(item=>item.id===scope.householdId)?.revision??0;
+    const next=applyTripCommand(state,scope,{...fields,operationId:randomUUID(),expectedRevision} as TripCommand,{now:at,newId:randomUUID});state=next.state;return next.reply;
+   };
+   if(!family){
+    const created=apply({type:'household.create',profile:intake.profile});
+    scope={...scope,householdId:created.householdId!};family=state.households.find(item=>item.id===scope.householdId)!;
+   }
+   const mapped:Record<string,string>={};
+   for(const child of intake.children){
+    const target=input.childMapping[child.clientId];
+    if(target)mapped[child.clientId]=target;
+    else{const{clientId,...value}=child;mapped[clientId]=apply({type:'child.save',child:value}).id!;}
+   }
+   for(const request of intake.availability){const{childClientId,...value}=request;apply({type:'availability.save',...value,childId:mapped[childClientId]});}
+   if(!wasMember)await tx.query("INSERT INTO ls_individual_trips.memberships(workspace_id,account_id,household_id,state,created_at) VALUES($1,$2,$3,'active',$4)",[this.config.workspaceId,scope.accountId,scope.householdId,at]);
+   const reply:TripReply={householdId:scope.householdId!,revision:state.households.find(item=>item.id===scope.householdId)!.revision,status:'saved'};
+   await this.persist(tx,state,at);
+   await tx.query('INSERT INTO ls_individual_trips.operations(workspace_id,operation_id,actor_account_id,request_digest,reply_ciphertext,created_at) VALUES($1,$2,$3,$4,$5,$6)',[this.config.workspaceId,input.operationId,scope.accountId,digest,seal(JSON.stringify(reply),`trip-operation:${this.config.workspaceId}:${input.operationId}`,this.identity.keyring),at]);
+   await tx.query('UPDATE ls_individual_trips.pending_intakes SET claimed_at=$3 WHERE workspace_id=$1 AND operation_id=$2',[this.config.workspaceId,input.operationId,at]);
+   return{...reply,replayed:false};
+  });
+  return result;
+ }
+ async dismissIntake(actor:Actor,operationId:string):Promise<TripReply>{
+  if(!individualTripIntakeClaimSchema.shape.operationId.safeParse(operationId).success)throw new AppError('INVALID_REQUEST');
+  const digest=createHmac('sha256',this.identity.lookupKey).update(stable({purpose:'fishing-trip-intake-dismiss-v1',actor:actor.id,operationId})).digest('hex');
+  return this.database.transaction(async tx=>{
+   await lockWorkspace(tx,this.identity.workspaceId);
+   const scope=await this.scope(tx,actor,true);if(scope.role!=='parent')throw new AppError('NOT_FOUND');
+   const receipt=await one<{actorId:string;digest:string;reply:string}>(tx,'SELECT actor_account_id AS "actorId",request_digest AS digest,reply_ciphertext AS reply FROM ls_individual_trips.operations WHERE workspace_id=$1 AND operation_id=$2',[this.config.workspaceId,operationId]);
+   if(receipt){
+    if(receipt.actorId!==scope.accountId||receipt.digest!==digest)throw new AppError('CONFLICT');
+    return{...JSON.parse(unseal(receipt.reply,`trip-operation:${this.config.workspaceId}:${operationId}`,this.identity.keyring)) as TripReply,replayed:true};
+   }
+   const row=await one<PendingIntakeRow>(tx,`SELECT operation_id AS "operationId",payload_ciphertext AS payload,claimed_at AS "claimedAt"
+    FROM ls_individual_trips.pending_intakes WHERE workspace_id=$1 AND account_id=$2 AND operation_id=$3 AND version=$4 FOR UPDATE`,[this.config.workspaceId,scope.accountId,operationId,INDIVIDUAL_TRIP_INTAKE_VERSION]);
+   if(!row)throw new AppError('NOT_FOUND');if(row.claimedAt)throw new AppError('CONFLICT');
+   const state=await this.load(tx),family=state.households.find(item=>item.id===scope.householdId&&item.ownerAccountId===scope.accountId);
+   if(scope.householdId&&!family)throw new AppError('UNAVAILABLE');
+   const reply:TripReply={status:'dismissed',revision:family?.revision??0,...(scope.householdId?{householdId:scope.householdId}:{})};
+   await tx.query('INSERT INTO ls_individual_trips.operations(workspace_id,operation_id,actor_account_id,request_digest,reply_ciphertext,created_at) VALUES($1,$2,$3,$4,$5,$6)',[this.config.workspaceId,operationId,scope.accountId,digest,seal(JSON.stringify(reply),`trip-operation:${this.config.workspaceId}:${operationId}`,this.identity.keyring),this.clock.now()]);
+   return{...reply,replayed:false};
+  });
+ }
+ private async persist(tx:SqlSession,state:TripState,at:Date):Promise<void>{
+  const bytes=Buffer.from(JSON.stringify(state),'utf8'),count=Math.ceil(bytes.length/36000);
+  if(count>256)throw new AppError('PAYLOAD_TOO_LARGE');
+  await tx.query('DELETE FROM ls_individual_trips.state_chunks WHERE workspace_id=$1',[this.config.workspaceId]);
+  for(let index=0;index<count;index++)await tx.query('INSERT INTO ls_individual_trips.state_chunks(workspace_id,revision,chunk_index,payload_ciphertext) VALUES($1,$2,$3,$4)',[this.config.workspaceId,state.revision,index,seal(bytes.subarray(index*36000,(index+1)*36000).toString('base64'),`trip-chunk:${this.config.workspaceId}:${state.revision}:${index}`,this.identity.keyring)]);
+  const ciphertext=seal(JSON.stringify({format:'encrypted-chunks-v1',count,sha256:createHash('sha256').update(bytes).digest('hex')}),`individual-trips:${this.config.workspaceId}:${state.revision}`,this.identity.keyring);
+  await tx.query('INSERT INTO ls_individual_trips.state(workspace_id,revision,payload_ciphertext,updated_at) VALUES($1,$2,$3,$4) ON CONFLICT(workspace_id) DO UPDATE SET revision=EXCLUDED.revision,payload_ciphertext=EXCLUDED.payload_ciphertext,updated_at=EXCLUDED.updated_at',[this.config.workspaceId,state.revision,ciphertext,at]);
+ }
  async execute(actor:Actor,input:unknown,enrollmentConsent=false):Promise<TripReply>{return this.run(actor,input,false,enrollmentConsent);}
  async executeGuarded(actor:Actor,input:unknown,guard:TripNativeGuard):Promise<TripReply>{return this.run(actor,input,false,false,undefined,guard);}
  /** Only request-bound delivery or verified provider adapters may call this.
@@ -96,14 +190,7 @@ export class IndividualTripStore {
     if(!household)throw new AppError('UNAVAILABLE');
     await tx.query("INSERT INTO ls_individual_trips.memberships(workspace_id,account_id,household_id,state,created_at) VALUES($1,$2,$3,'active',$4)",[actor.workspaceId,actor.id,household.id,this.clock.now()]);
    }
-   const bytes=Buffer.from(JSON.stringify(state),'utf8'),count=Math.ceil(bytes.length/36000);
-   if(count>256)throw new AppError('PAYLOAD_TOO_LARGE');
-   // Preserve the shared crypto bound. Each independently authenticated chunk
-   // contains base64 of original UTF-8 bytes, so split Unicode stays lossless.
-   await tx.query('DELETE FROM ls_individual_trips.state_chunks WHERE workspace_id=$1',[this.config.workspaceId]);
-   for(let index=0;index<count;index++)await tx.query('INSERT INTO ls_individual_trips.state_chunks(workspace_id,revision,chunk_index,payload_ciphertext) VALUES($1,$2,$3,$4)',[this.config.workspaceId,state.revision,index,seal(bytes.subarray(index*36000,(index+1)*36000).toString('base64'),`trip-chunk:${this.config.workspaceId}:${state.revision}:${index}`,this.identity.keyring)]);
-   const ciphertext=seal(JSON.stringify({format:'encrypted-chunks-v1',count,sha256:createHash('sha256').update(bytes).digest('hex')}),`individual-trips:${this.config.workspaceId}:${state.revision}`,this.identity.keyring);
-   await tx.query('INSERT INTO ls_individual_trips.state(workspace_id,revision,payload_ciphertext,updated_at) VALUES($1,$2,$3,$4) ON CONFLICT(workspace_id) DO UPDATE SET revision=EXCLUDED.revision,payload_ciphertext=EXCLUDED.payload_ciphertext,updated_at=EXCLUDED.updated_at',[this.config.workspaceId,state.revision,ciphertext,this.clock.now()]);
+   await this.persist(tx,state,this.clock.now());
    await tx.query('INSERT INTO ls_individual_trips.operations(workspace_id,operation_id,actor_account_id,request_digest,reply_ciphertext,created_at) VALUES($1,$2,$3,$4,$5,$6)',[this.config.workspaceId,command.operationId,actor.id,digest,seal(JSON.stringify(reply),`trip-operation:${this.config.workspaceId}:${command.operationId}`,this.identity.keyring),operationAt]);
    if(deliveryReference&&command.type==='delivery.record_sent')await tx.query('INSERT INTO ls_individual_trips.delivery_receipts(workspace_id,operation_id,offer_id,actor_account_id,reference_ciphertext,sent_at) VALUES($1,$2,$3,$4,$5,$6)',[this.config.workspaceId,command.operationId,command.offerId,actor.id,seal(deliveryReference,`trip-delivery:${this.config.workspaceId}:${command.operationId}`,this.identity.keyring),command.sentAt]);
    if(this.options.queueMail)await queueTripOperationalMail(tx,{identity:this.identity,tripConfig:this.config,clock:this.clock},state,command,reply,actor.id);

@@ -18,6 +18,12 @@ export function loginReturnDestination(locale: Locale, role: Role, requested: st
   if (!requested || requested.length > 2048 || !requested.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(requested)) return defaultPath;
   try {
     const url = new URL(requested, "https://life-skills.invalid");
+    // Both Fishing entrances are safe parent landing pages after a parent
+    // login. A practitioner entering from the public form reaches the trip
+    // service, which alone can identify the configured Fishing owner.
+    if(url.origin==='https://life-skills.invalid'&&!url.search&&!url.hash &&
+       (role==='parent' && url.pathname===`/${locale}/trips/owner` ||
+        role==='practitioner' && url.pathname===`/${locale}/trips`)) return `/${locale}/trips`;
     if(url.origin==='https://life-skills.invalid'&&!url.search&&!url.hash&&
       ((role==='parent'&&url.pathname===`/${locale}/trips`)||(role==='practitioner'&&url.pathname===`/${locale}/trips/owner`)))return url.pathname;
     if(role==="practitioner"&&url.origin==="https://life-skills.invalid"&&!url.hash&&url.pathname===`/${locale}/sample`){

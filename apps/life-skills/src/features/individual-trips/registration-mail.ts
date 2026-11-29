@@ -4,6 +4,7 @@ import { lockWorkspace } from '../identity/data.ts';
 import { one, type IdentityStore } from '../identity/store.ts';
 import type { IdentityClock, Locale, WorkspaceId } from '../identity/types.ts';
 import { dispatchOneAuthMail } from '../../providers/email/dispatch.ts';
+import { scheduleResetDelivery } from '../../providers/email/reset-delivery.ts';
 import { GmailAuthTransport, parseGmailAuthConfig } from '../../providers/email/gmail.ts';
 import type { AuthEmailMessage, AuthEmailTransport } from '../../providers/email/transport.ts';
 import { INDIVIDUAL_TRIP_REGISTRATION_VERSION } from './registration-service.ts';
@@ -90,8 +91,8 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
       const content = {
         ...message,
         subject: he ? 'Fishing Academy — הפעלת חשבון הורה' : 'Fishing Academy — activate your parent account',
-        text: he ? `ביקשת לפתוח חשבון הורה חינמי ב־Fishing Academy.\n\n${link.href}\n\nבחרו סיסמה, ולאחר מכן היכנסו לחשבון כדי להצטרף ולשמור פרטי משפחה ובקשות. הקישור תקף ל־24 שעות. אין להעביר הודעה זו. אם לא ביקשתם חשבון, התעלמו מההודעה.` :
-          `You requested a free Fishing Academy parent account.\n\n${link.href}\n\nChoose a password, then sign in to join and save your household details and requests. This link expires in 24 hours. Do not forward this email. If you did not request an account, ignore it.`,
+        text: he ? `השתמשו בקישור כדי לבחור סיסמה לחשבון ההורה באקדמיה לדיג.\n\n${link.href}\n\nלאחר מכן היכנסו כדי לראות ולאשר את פרטי ההרשמה שמילאתם. הקישור תקף ל־24 שעות. אם פג תוקפו, בחרו בשליחת קישור חדש. אין להעביר הודעה זו. אם לא ביקשתם קישור, אפשר להתעלם מההודעה.` :
+          `Use this link to choose a password for your Fishing Academy parent account.\n\n${link.href}\n\nThen sign in to review your registration or manage your family’s trip requests. This link expires in 24 hours. If it expires, choose “Resend link” on the sign-in page. Keep this email private. If you did not request it, you can ignore it.`,
       };
       return provider.send(content);
     } };
@@ -110,16 +111,24 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
  * Scheduling is opt-in and requires the separate server-owned admission. */
 export async function scheduleRegistrationDelivery(request: Request, response: Response, runtime: RegistrationMailRuntime,
   env: Env, schedule: Schedule, admission: RegistrationMailAdmission | null): Promise<void> {
-  if (!admitted(runtime, env, admission) || request.method !== 'POST' || response.status !== 202 ||
-      new URL(request.url).origin !== runtime.config.origin || new URL(request.url).pathname !== '/api/individual-trips/register') return;
+  const store = admitted(runtime, env, admission), url = new URL(request.url);
+  if (!store || request.method !== 'POST' || response.status !== 202 || url.origin !== runtime.config.origin ||
+      !['/api/individual-trips/register','/api/individual-trips/resend'].includes(url.pathname)) return;
   let body: unknown;
   try { body = await response.clone().json(); } catch { return; }
   if (!body || typeof body !== 'object') return;
   const envelope = body as { ok?: unknown; data?: { accepted?: unknown }; requestId?: unknown };
   if (envelope.ok !== true || envelope.data?.accepted !== true || typeof envelope.requestId !== 'string' || !UUID.test(envelope.requestId)) return;
   const requestId = envelope.requestId;
+  // The accepted operation queued at most one purpose. Each worker can claim
+  // only its own record with this exact request ID on the admitted database.
+  let reset: (()=>Promise<void>) | undefined;
+  await scheduleResetDelivery(request,response,{...runtime,store},env,work=>{reset=work;});
   schedule(async () => {
-    try { await deliverRegistrationMail(runtime, requestId, env, admission); }
+    try {
+      const invite=await deliverRegistrationMail(runtime, requestId, env, admission);
+      if(invite==='suppressed') await reset?.();
+    }
     catch { console.error('FISHING_REGISTRATION_DELIVERY_UNCERTAIN'); }
   });
 }

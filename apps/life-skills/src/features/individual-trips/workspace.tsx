@@ -1,23 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, ChildFields, Field, SaveForm, get, list, readChild, yes, type Translate } from './family-fields.tsx';
 import Image from 'next/image';
 import { TRIP_TIME_ZONE, isCurrentTripChildEligible, type TripAvailability, type TripChild, type TripCommand, type TripDeparture, type TripHousehold, type TripOffer, type TripProfile, type TripSeasonalInterest, type TripState } from './contract.ts';
 import { departureCapacity, householdCreditMinor, tripDemand } from './engine.ts';
 import styles from './workspace.module.css';
+import { TripIntakeForm, ReviewIntakes, type PendingIntakes } from './intake-form.tsx';
 import { isTripSiteCaller,tripSiteOwnerLoginHref } from './site-chat-contract.ts';
 import { accountAction } from '../identity/client.ts';
 
 type Locale = 'en' | 'he';
-type Translate = (en: string, he: string) => string;
 type CommandInput = { [K in TripCommand['type']]: Omit<Extract<TripCommand, { type: K }>, 'operationId' | 'expectedRevision'> }[TripCommand['type']];
 type Capabilities = { stripeLookup: boolean; mailAdmission: boolean; ownerChat: boolean; siteChat?: boolean };
 type Snapshot = { role: 'owner' | 'parent'; state: TripState; capabilities: Capabilities };
 type Pending = { url: string; body: Record<string, unknown>; preauth: boolean };
 type Submit = (command: CommandInput, adultConfirmed?: true) => Promise<void>;
-const get = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
-const yes = (form: FormData, name: string) => form.get(name) === 'on';
-const list = (value: string) => [...new Set(value.split(/[,\n]/).map(item => item.trim()).filter(Boolean))];
 const selected = (form: FormData, name: string) => form.getAll(name).map(String);
 function dollars(value: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(value)) throw new Error('INVALID_REQUEST');
@@ -42,19 +40,6 @@ function easternInstant(value: string) {
 function profile(form: FormData): TripProfile {
   return { guardianName: get(form, 'guardianName'), phone: get(form, 'phone'), pickupAreas: list(get(form, 'pickupAreas')), contactConsent: yes(form, 'contactConsent'), marketingConsent: yes(form, 'marketingConsent') };
 }
-function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
-  return <label className={styles.field}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
-}
-function Check({ name, children, value, checked, required = false }: { name: string; children: ReactNode; value?: string; checked?: boolean | undefined; required?: boolean }) {
-  return <label className={styles.check}><input type="checkbox" name={name} value={value} defaultChecked={checked} required={required} /><span>{children}</span></label>;
-}
-function SaveForm({ children, disabled, onSave, onError, label }: { children: ReactNode; disabled: boolean; onSave: (data: FormData) => void | Promise<void>; onError: (error: unknown) => void; label: string }) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const data = new FormData(event.currentTarget);
-    void Promise.resolve().then(() => onSave(data)).catch(onError);
-  }
-  return <form onSubmit={submit}><fieldset disabled={disabled} className={styles.formFields}>{children}<button className={styles.primary} type="submit">{label}</button></fieldset></form>;
-}
 function Status({ value, t }: { value: string; t: Translate }) {
   const labels: Record<string, [string, string]> = {
     draft: ['Planning', 'בתכנון'], confirmed: ['Confirmed', 'מאושר'], completed: ['Completed', 'הושלם'], cancelled: ['Cancelled', 'בוטל'],
@@ -76,13 +61,20 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
   const [needsRefresh,setNeedsRefresh]=useState(false);
   const [pending, setPending] = useState<Pending | null>(null), pendingRef = useRef<Pending | null>(null);
   const privacyEpoch = useRef(0);
+  const posting = useRef(false);
   const [editingChild, setEditingChild] = useState<string | null>(null), [editingDeparture, setEditingDeparture] = useState<string | null>(null);
   const [editingRequest, setEditingRequest] = useState<string | null>(null), [editingSeason, setEditingSeason] = useState<string | null>(null);
   const [chatCaller,setChatCaller]=useState('');
   useEffect(()=>{void Promise.resolve().then(()=>{const hash=new URLSearchParams(window.location.hash.slice(1)),value=hash.get('chatCaller');
     if([...hash.keys()].length===1&&isTripSiteCaller(value))setChatCaller(value);});},[]);
   const authHref=mode==='owner'?tripSiteOwnerLoginHref(locale,chatCaller):`/${locale}/login?next=${encodeURIComponent(`/${locale}/trips`)}`;
-  const signupOperation = useRef<string | null>(null);
+  const [submitted,setSubmitted] = useState(false);
+  const [intakes,setIntakes] = useState<PendingIntakes|null>(null);
+  const [showBlankJoin,setShowBlankJoin] = useState(false);
+  const [roleLink,setRoleLink] = useState<string|null>(null);
+  const receiptHeading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(submitted)receiptHeading.current?.focus();},[submitted]);
+  const resendHref=authHref+'&mode=resend';
   const state = snapshot?.state, household = state?.households[0], disabled = busy || pending !== null || needsRefresh;
   const money = (minor: number) => new Intl.NumberFormat(locale === 'he' ? 'he-IL' : 'en-US', { style: 'currency', currency: 'USD' }).format(minor / 100);
   const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat(locale === 'he' ? 'he-IL' : 'en-US', { timeZone: TRIP_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : t('Not yet set', 'טרם נקבע');
@@ -101,16 +93,32 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
   };
   const reload = useCallback(async () => {
     const epoch = privacyEpoch.current;
-    const response = await fetch('/api/individual-trips', { cache: 'no-store', credentials: 'same-origin' });
+    const opts = {cache:'no-store',credentials:'same-origin'} as const;
+    const response = await fetch('/api/individual-trips', opts);
     if (epoch !== privacyEpoch.current) return;
-    if (response.status === 401) { setSnapshot(null); setAccess('anonymous'); return; }
-    if (response.status === 404) { setSnapshot(null); setAccess(mode === 'parent' ? 'join' : 'wrong_role'); return; }
+    if (response.status === 401) { setSnapshot(null); setIntakes(null); setAccess('anonymous'); return; }
     const body = await response.json();
     if (epoch !== privacyEpoch.current) return;
-    if (!response.ok || body.ok !== true || !body.data?.state) throw new Error(body.error?.code ?? 'UNAVAILABLE');
-    if (body.data.role !== mode) { setSnapshot(null); setAccess('wrong_role'); return; }
-    setSnapshot(body.data as Snapshot); setAccess('ready');setNeedsRefresh(false);
-  }, [mode]);
+    if (response.status !== 404 && (!response.ok || body.ok !== true || !body.data?.state)) throw new Error(body.error?.code ?? 'UNAVAILABLE');
+    if (response.ok && body.data.role !== mode || response.status === 404 && mode === 'owner') {
+      if(response.ok && mode==='parent' && body.data.role==='owner') {
+        window.location.replace(`/${locale}/trips/owner`); return;
+      }
+      setRoleLink(response.ok && body.data.role==='owner' ? `/${locale}/trips/owner` : response.ok && body.data.role==='parent' ? `/${locale}/trips` : null);
+      setSnapshot(null); setIntakes(null); setAccess('wrong_role'); return;
+    }
+    if (mode==='parent') {
+      const result=await fetch('/api/individual-trips/intake',opts);
+      const saved=await result.json();
+      if (epoch!==privacyEpoch.current) return;
+      if(result.status===401){setSnapshot(null);setIntakes(null);setAccess('anonymous');return;}
+      if(result.status===404||result.status===403){setSnapshot(null);setIntakes(null);setRoleLink(null);setAccess('wrong_role');return;}
+      if(!result.ok||saved.ok!==true||!Array.isArray(saved.data?.drafts))throw new Error(saved.error?.code??'UNAVAILABLE');
+      setIntakes(saved.data as PendingIntakes);
+    }
+    setSnapshot(response.ok ? body.data as Snapshot : null);
+    setAccess(response.ok ? 'ready' : 'join'); setNeedsRefresh(false);
+  }, [locale,mode]);
   useEffect(() => { let live = true; void Promise.resolve().then(reload).catch(() => { if (live) setAccess('unavailable'); }); return () => { live = false; }; }, [reload]);
 
   async function signOut() {
@@ -119,7 +127,8 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
     try {
       await accountAction('logout', 'POST', {});
       setSnapshot(null); setAccess('anonymous'); pendingRef.current = null; setPending(null); setNeedsRefresh(false);
-      setEditingChild(null); setEditingDeparture(null); setEditingRequest(null); setEditingSeason(null); signupOperation.current = null;
+      setEditingChild(null); setEditingDeparture(null); setEditingRequest(null); setEditingSeason(null);
+      setIntakes(null); setSubmitted(false); setRoleLink(null); setShowBlankJoin(false);
       setMessage(t('You are signed out on this device.', 'יצאתם מהחשבון במכשיר הזה.'));
     } catch {
       setProblem(t('Sign-out could not be confirmed. Try again, or close this window before leaving a shared device.', 'לא ניתן לאשר את היציאה מהחשבון. נסו שוב, או סגרו את החלון לפני עזיבת מכשיר משותף.'));
@@ -127,14 +136,15 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
   }
 
   async function transmit(request: Pending) {
-    if (busy) return;
+    if (busy || posting.current) return;
+    posting.current = true;
     setBusy(true); setProblem(''); setMessage('');
     try {
       const csrfResponse = await fetch(request.preauth ? '/api/identity/csrf' : '/api/identity/session', { cache: 'no-store', credentials: 'same-origin' });
       const csrfBody = await csrfResponse.json(), csrf = csrfBody.data?.csrfToken ?? csrfBody.data?.csrf;
       if (!csrfResponse.ok || typeof csrf !== 'string') throw new Error(csrfBody.error?.code ?? 'UNAUTHENTICATED');
       let response: Response;
-      try { response = await fetch(request.url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(request.body) }); }
+      try { response = await fetch(request.url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(request.preauth?{'X-LS-Locale':locale}:{}) }, body: JSON.stringify(request.body) }); }
       catch {
         pendingRef.current = request; setPending(request);
         setProblem(t('The save result is unknown. Keep this page open and retry this same operation; do not submit a second copy.', 'תוצאת השמירה אינה ידועה. השאירו את הדף פתוח ונסו שוב את אותה פעולה; אין לשלוח עותק נוסף.')); return;
@@ -149,14 +159,13 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
       }
       pendingRef.current = null; setPending(null);
       if (request.preauth) {
-        signupOperation.current = null;
-        setMessage(t('Request accepted. If a new account is eligible, its activation email is queued. Existing accounts keep their current access. Activate your account, then sign in. Email delivery is not confirmed here.', 'הבקשה התקבלה. אם ניתן ליצור חשבון חדש, הודעת ההפעלה שלו ממתינה לשליחה. הגישה של חשבונות קיימים אינה משתנה. הפעילו את החשבון ואז היכנסו. קבלת ההודעה אינה מאושרת כאן.'));
+        setSubmitted(true);
       } else {
         try { await reload(); setMessage(t('Saved and reloaded from your account.', 'נשמר ונטען מחדש מהחשבון.')); }
         catch { setMessage(t('The server accepted the save. Refresh to load its latest details before another change.', 'השרת קיבל את השמירה. רעננו כדי לטעון את הפרטים העדכניים לפני שינוי נוסף.')); setNeedsRefresh(true); }
       }
     } catch (error) { showError(error); }
-    finally { setBusy(false); }
+    finally { posting.current = false; setBusy(false); }
   }
   async function command(input: CommandInput, adultConfirmed?: true) {
     if (disabled || pendingRef.current) return;
@@ -220,20 +229,36 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
 
   return <main className={styles.workspace} dir={locale === 'he' ? 'rtl' : 'ltr'} lang={locale}>
     <header className={styles.header}><a href={`/${locale}/florida`} className={styles.brand}><Image src="/groups/brand/jlfa-logo-locked-v1.png" alt={t('Jewish Leadership Fishing Academy', 'האקדמיה היהודית למנהיגות ודיג')} width={92} height={92} priority /><span>Fishing Academy<small>{t('Individual Sunday trips', 'טיולי דיג אישיים בימי ראשון')}</small></span></a>
-      <div className={styles.headerLinks}><a href={`/${locale}/florida`}>{t('Academy home', 'דף הבית של האקדמיה')}</a><a href={`/${locale === 'en' ? 'he' : 'en'}/trips${mode === 'owner' ? '/owner' : ''}${mode==='owner'&&chatCaller?'#chatCaller='+chatCaller:''}`} lang={locale === 'en' ? 'he' : 'en'}>{locale === 'en' ? 'עברית' : 'English'}</a>{access === 'ready' || access === 'join' || access === 'wrong_role' ? <button className={styles.textButton} type="button" disabled={busy} onClick={() => void signOut()}>{t('Sign out', 'יציאה מהחשבון')}</button> : <a href={authHref}>{t('Sign in', 'כניסה')}</a>}</div></header>
-    <div className={styles.hero}><p className={styles.eyebrow}>{mode === 'owner' ? t('Private owner workspace', 'סביבת ניהול פרטית') : t('Free interest · private household', 'התעניינות חינמית · משק בית פרטי')}</p>
-      <h1>{mode === 'owner' ? t('Plan the outing. Know every place.', 'מתכננים את הטיול. רואים כל מקום.') : access === 'ready' || access === 'join' ? t('Choose Trip Dates', 'בחירת תאריכים') : t('A day on the water starts here.', 'יום על המים מתחיל כאן.')}</h1>
-      <p>{mode === 'owner' ? t('Review real demand, prepare individual departures and keep delivery, payment and confirmation distinct.', 'בדקו ביקוש אמיתי, הכינו יציאות נפרדות ושמרו על ההבחנה בין מסירה, תשלום ואישור.') : access === 'ready' || access === 'join' ? t('Select your preferred dates and pickup areas. No payment now.', 'בחרו תאריכים ואזורי איסוף שמתאימים לכם. אין צורך לשלם כעת.') : t('Save your children’s details and the dates that work for you. Free interest creates no booking, payment or payment deadline.', 'שמרו את פרטי הילדים ואת התאריכים שמתאימים לכם. התעניינות חינמית אינה יוצרת הזמנה, תשלום או מועד לתשלום.')}</p></div>
+      <div className={styles.headerLinks}><a href={`/${locale}/florida`}>{t('Academy home', 'דף הבית של האקדמיה')}</a><a href={`/${locale === 'en' ? 'he' : 'en'}/trips${mode === 'owner' ? '/owner' : ''}${mode==='owner'&&chatCaller?'#chatCaller='+chatCaller:''}`} lang={locale === 'en' ? 'he' : 'en'}>{locale === 'en' ? 'עברית' : 'English'}</a>{access === 'ready' || access === 'join' || access === 'wrong_role' ? <button className={styles.textButton} type="button" disabled={busy} onClick={() => void signOut()}>{t('Sign out', 'יציאה מהחשבון')}</button> : mode==='owner' ? <a href={authHref}>{t('Sign in', 'כניסה')}</a> : null}</div></header>
+    <div className={styles.hero} data-registration={mode==='parent' && (access==='anonymous'||access==='loading') || undefined}><p className={styles.eyebrow}>{mode === 'owner' ? t('Private owner workspace', 'סביבת ניהול פרטית') : t('Free interest · private household', 'התעניינות חינמית · משק בית פרטי')}</p>
+      <h1>{mode === 'owner' ? t('Plan the outing. Know every place.', 'מתכננים את הטיול. רואים כל מקום.') : access === 'ready' || access === 'join' ? t('Choose Trip Dates', 'בחירת תאריכים') : t('Register for a fishing trip', 'הרשמה לטיול דיג')}</h1>
+      <p>{mode === 'owner' ? t('Review real demand, prepare individual departures and keep delivery, payment and confirmation distinct.', 'בדקו ביקוש אמיתי, הכינו יציאות נפרדות ושמרו על ההבחנה בין מסירה, תשלום ואישור.') : access === 'ready' || access === 'join' ? t('Select your preferred dates and pickup areas. No payment now.', 'בחרו תאריכים ואזורי איסוף שמתאימים לכם. אין צורך לשלם כעת.') : t('Fill in your family’s details and any Sundays that work for you. Then check your email to open your account. Your request is free. A place is confirmed separately.', 'מלאו את פרטי המשפחה ואת ימי הראשון שמתאימים לכם. לאחר מכן תקבלו קישור לחשבון בדוא״ל. הבקשה חינמית. אישור מקום יישלח בנפרד.')}</p></div>
     <div className={styles.content}>
       {(message || problem || busy) && <div className={problem ? styles.problem : styles.notice} role={problem ? 'alert' : 'status'} aria-live="polite">{busy ? signingOut ? t('Signing out…', 'יוצאים מהחשבון…') : t('Saving…', 'שומר…') : problem || message}{pending && <button className={styles.secondary} disabled={busy} onClick={() => void transmit(pending)}>{t('Retry the same operation', 'ניסיון חוזר של אותה פעולה')}</button>}</div>}
       {access === 'loading' && <p role="status" className={styles.empty}>{t('Loading your private workspace…', 'טוען את הסביבה הפרטית…')}</p>}
       {access === 'unavailable' && <section className={styles.card}><h2>{t('The workspace is temporarily unavailable', 'הסביבה אינה זמינה זמנית')}</h2><p>{t('Your entered details have been kept on this page. Refresh to check the server’s latest state.', 'הפרטים שהזנתם נשמרו בדף זה. רעננו כדי לבדוק את המצב העדכני בשרת.')}</p><button className={styles.secondary} disabled={busy} onClick={() => void reload().catch(showError)}>{t('Refresh saved details', 'רענון הפרטים שנשמרו')}</button></section>}
-      {access === 'wrong_role' && <section className={styles.card}><h2>{t('This workspace needs the correct account', 'נדרש חשבון מתאים לסביבה הזאת')}</h2><p>{t('Sign in with your Fishing parent account or the authorized owner account.', 'היכנסו עם חשבון ההורה שלכם באקדמיה לדיג או עם חשבון המנהל המורשה.')}</p><a className={styles.primary} href={authHref}>{t('Go to sign in', 'מעבר לכניסה')}</a></section>}
-      {access === 'anonymous' && <section className={styles.card} id="account"><div className={styles.sectionHead}><span className={styles.step}>01</span><div><h2>{mode === 'owner' ? t('Owner sign in', 'כניסת מנהל') : t('Create your free parent account', 'פתיחת חשבון הורה חינמי')}</h2><p>{t('Adult accounts only. Children do not need their own login.', 'חשבונות למבוגרים בלבד. ילדים אינם זקוקים לחשבון כניסה משלהם.')}</p></div></div>
-        {mode === 'parent' && <SaveForm {...formProps} label={t('Request free account activation', 'בקשה להפעלת חשבון חינמי')} onSave={async form => { signupOperation.current ??= crypto.randomUUID(); await transmit({ url: '/api/individual-trips/register', preauth: true, body: { operationId: signupOperation.current, displayName: get(form, 'displayName'), email: get(form, 'email'), locale, adultConfirmed: true } }); }}>
-          <div className={styles.grid}><Field label={t('Your name', 'השם שלכם')}><input name="displayName" autoComplete="name" maxLength={120} required /></Field><Field label={t('Email', 'דוא״ל')}><input name="email" type="email" autoComplete="email" maxLength={254} required dir="ltr" /></Field></div><Check name="adult" required>{t('I am an adult parent or guardian requesting my own account.', 'אני הורה או אפוטרופוס מבוגר/ת ומבקש/ת חשבון עבורי.')}</Check></SaveForm>}
-        <p className={styles.hint}>{t('Already have an account? Activate an invitation or sign in with your existing credentials. A signup request never changes existing access.', 'כבר יש לכם חשבון? הפעילו הזמנה או היכנסו באמצעות הפרטים הקיימים. בקשת הרשמה אינה משנה הרשאות קיימות.')}</p>{mode==='owner'&&chatCaller&&<p className={styles.hint}>{t('Your Site caller reference will return with you after owner sign-in. If you reset your password in another tab, return to the private Site and choose Connect again.', 'מזהה הפונה של האתר יחזור איתכם לאחר כניסת מנהל. אם איפסתם סיסמה בלשונית אחרת, חזרו לאתר הפרטי ובחרו שוב בחיבור.')}</p>}<a className={styles.secondary} href={authHref}>{t('Sign in to my account', 'כניסה לחשבון שלי')}</a></section>}
-      {access === 'join' && <section className={styles.card}><div className={styles.sectionHead}><span className={styles.step}>01</span><div><h2>{t('Create your Fishing household', 'יצירת משק הבית באקדמיה לדיג')}</h2><p>{t('You are signed in. Joining creates a new private Fishing household for this account.', 'אתם מחוברים. ההצטרפות יוצרת משק בית פרטי חדש באקדמיה לדיג עבור חשבון זה.')}</p></div></div><SaveForm {...formProps} label={t('Create my free household', 'יצירת משק בית חינמי')} onSave={form => command({ type: 'household.create', profile: profile(form) }, true)}>{profileFields()}<Check name="adultJoin" required>{t('I am an adult parent or guardian and choose to join Fishing Academy with this account.', 'אני הורה או אפוטרופוס מבוגר/ת ובוחר/ת להצטרף לאקדמיה לדיג עם חשבון זה.')}</Check></SaveForm></section>}
+      {access === 'wrong_role' && <section className={styles.card}><h2>{t('This workspace needs the correct account', 'נדרש חשבון מתאים לסביבה הזאת')}</h2><p>{t('Sign in with your Fishing parent account or the authorized owner account.', 'היכנסו עם חשבון ההורה שלכם באקדמיה לדיג או עם חשבון המנהל המורשה.')}</p>{roleLink && <a className={styles.primary} href={roleLink}>{mode==='parent' ? t('Open Fishing owner workspace','פתיחת סביבת הניהול באקדמיה לדיג') : t('Open my Fishing household','פתיחת החשבון המשפחתי שלי')}</a>}<a className={styles.secondary} href={authHref}>{t('Go to sign in', 'מעבר לכניסה')}</a></section>}
+      {access === 'anonymous' && mode === 'parent' && <>
+        {!submitted&&<div className={styles.intakeLinks}><a href={authHref}>{t('Already registered? Sign in','כבר נרשמתם? כניסה לחשבון')}</a><a href={resendHref}>{t('Resend link','שליחת קישור חדש')}</a></div>}
+        {submitted ? <section className={styles.card} id="registration-saved" aria-labelledby="receipt-title">
+          <h2 id="receipt-title" tabIndex={-1} ref={receiptHeading}>{t('Check your email','בדקו את הדוא״ל שלכם')}</h2>
+          <p>{t('Your form was received. Check your email for a link to continue. If you already have a Fishing Academy password, you can also sign in below to review your form.','הטופס התקבל. בדקו בדוא״ל אם הגיע קישור להמשך. אם כבר יש לכם סיסמה לאקדמיה לדיג, אפשר גם להיכנס מכאן ולבדוק את הטופס.')}</p>
+          <p>{t('Check your spam folder too. If the link has expired or the email is missing, request a new link.','בדקו גם בדואר הזבל. אם הקישור פג או שלא קיבלתם הודעה, בקשו קישור חדש.')}</p>
+          <div className={styles.actions}><a href={resendHref} className={styles.primary}>{t('Resend link','שליחת קישור חדש')}</a><a href={authHref} className={styles.secondary}>{t('Sign in','כניסה')}</a></div>
+        </section> : <TripIntakeForm {...formProps} t={t} locale={locale} onSubmit={async (email,intake) => {
+          await transmit({url:'/api/individual-trips/register',preauth:true,body:{operationId:crypto.randomUUID(),displayName:intake.profile.guardianName,email,locale,adultConfirmed:true,intake}});
+        }}/>}
+      </>}
+      {access === 'anonymous' && mode === 'owner' && <section className={styles.card}><h2>{t('Owner sign in','כניסת מנהל')}</h2>
+        {chatCaller&&<p className={styles.hint}>{t('Your Site caller reference will return with you after owner sign-in.','מזהה הפנייה מהאתר יישמר לאחר כניסת המנהל.')}</p>}
+        <a className={styles.primary} href={authHref}>{t('Sign in to the owner workspace','כניסה לסביבת הניהול')}</a>
+      </section>}
+      {mode==='parent'&&(access==='ready'||access==='join')&&intakes&&intakes.drafts.length>0&&
+        <ReviewIntakes {...formProps} t={t} pending={intakes} household={household} onRefresh={reload}
+          onDismiss={operationId=>transmit({url:'/api/individual-trips/intake/dismiss',preauth:false,body:{operationId}})}
+          onClaim={input=>transmit({url:'/api/individual-trips/intake',preauth:false,body:input})}/>}
+      {access==='join'&&Boolean(intakes?.drafts.length)&&!showBlankJoin&&<button className={styles.textButton} type="button" onClick={()=>setShowBlankJoin(true)}>{t('Prefer to enter your own household details? Open a blank form','מעדיפים להזין פרטי משפחה מחדש? פתחו טופס ריק')}</button>}
+      {access === 'join' && (intakes?.drafts.length===0||showBlankJoin) && <section className={styles.card}><div className={styles.sectionHead}><span className={styles.step}>01</span><div><h2>{t('Create your Fishing household', 'יצירת משק הבית באקדמיה לדיג')}</h2><p>{t('You are signed in. Joining creates a new private Fishing household for this account.', 'אתם מחוברים. ההצטרפות יוצרת משק בית פרטי חדש באקדמיה לדיג עבור חשבון זה.')}</p></div></div><SaveForm {...formProps} label={t('Create my free household', 'יצירת משק בית חינמי')} onSave={form => command({ type: 'household.create', profile: profile(form) }, true)}>{profileFields()}<Check name="adultJoin" required>{t('I am an adult parent or guardian and choose to join Fishing Academy with this account.', 'אני הורה או אפוטרופוס מבוגר/ת ובוחר/ת להצטרף לאקדמיה לדיג עם חשבון זה.')}</Check></SaveForm></section>}
       {access === 'ready' && state && <>
         <nav className={styles.tabs} aria-label={t('Workspace sections', 'חלקי הסביבה')}>{(mode === 'parent' ? [['household', t('Household', 'משק בית')], ['requests', t('Dates & seasons', 'תאריכים ועונות')], ['offers', t('Offers & credit', 'הצעות וזיכוי')]] : [['demand', t('Demand', 'ביקוש')], ['departures', t('Departures', 'יציאות')], ['offers', t('Offers & receipts', 'הצעות וקבלות')], ['households', t('Households', 'משקי בית')]]).map(([id, label]) => <a href={`#${id}`} key={id}>{label}</a>)}{mode==='owner'&&snapshot.capabilities.siteChat&&<a href="#site-pairing">{t('Site connection', 'חיבור האתר')}</a>}<button className={styles.textButton} disabled={busy} onClick={() => void reload().catch(showError)}>{t('Refresh', 'רענון')}</button></nav>
         {mode === 'parent' && household && <>
@@ -340,12 +365,10 @@ function RequestHistory({ household, t }: { household: TripHousehold; t: Transla
   </ul></details>;
 }
 function ChildForm({ child, t, disabled, onError, onSave }: FormProps & { child?: TripChild | undefined; onSave: (child: Omit<TripChild, 'id'>, id?: string) => Promise<void> }) {
-  return <details className={styles.details} open={Boolean(child)}><summary>{child ? t('Edit child details', 'עריכת פרטי ילד') : t('Add a child', 'הוספת ילד')}</summary><SaveForm disabled={disabled} onError={onError} label={t('Save child', 'שמירת ילד')} onSave={form => onSave({ name: get(form, 'childName'), age: Number(get(form, 'age')), mediaUse: get(form, 'mediaUse') === 'yes', fishingExperience: get(form, 'experience'), ownsRod: yes(form, 'ownsRod') }, child?.id)}>
-    <div className={styles.grid}><Field label={t('Child’s name', 'שם הילד')}><input name="childName" required maxLength={160} defaultValue={child?.name} /></Field><Field label={t('Age', 'גיל')}><input name="age" type="number" required min="1" max="17" defaultValue={child?.age} /></Field></div>
-    <Field label={t('Media habits', 'הרגלי שימוש במדיה')}><select name="mediaUse" required defaultValue={child ? child.mediaUse ? 'yes' : 'no' : ''}><option value="" disabled>{t('Choose', 'בחירה')}</option><option value="no">{t('Does not use media', 'אינו משתמש במדיה')}</option><option value="yes">{t('Uses media', 'משתמש במדיה')}</option></select></Field>
-    <p className={styles.hint}>{t('The media-no group excludes smartphones, tablets and all video-capable devices, including filtered or offline devices. Non-video gaming devices require the instructor’s permission. Media-yes does not create an additional screen ban.', 'בקבוצת ללא מדיה אין טלפונים חכמים, טאבלטים או כל מכשיר שמאפשר וידאו, גם מסונן או ללא אינטרנט. מכשירי משחק ללא וידאו מותרים רק באישור המדריך. קבוצת משתמשי מדיה אינה מוסיפה איסור מסכים.')}</p>
-    <Field label={t('Fishing experience & useful notes', 'ניסיון בדיג והערות מועילות')}><textarea name="experience" maxLength={2000} defaultValue={child?.fishingExperience} /></Field><Check name="ownsRod" checked={child?.ownsRod}>{t('This child has a fishing rod', 'לילד יש חכת דיג')}</Check>
-  </SaveForm></details>;
+  return <details className={styles.details} open={Boolean(child)}><summary>{child ? t('Edit child details', 'עריכת פרטי ילד') : t('Add a child', 'הוספת ילד')}</summary>
+    <SaveForm disabled={disabled} onError={onError} label={t('Save child', 'שמירת ילד')} onSave={form => onSave(readChild(form),child?.id)}>
+      <ChildFields t={t} child={child}/>
+    </SaveForm></details>;
 }
 function AvailabilityForm({ household, request, t, disabled, onError, submit }: FormProps & { household: TripHousehold; request?: TripAvailability | undefined; submit: Submit }) {
   const [options, setOptions] = useState(() => (request?.options ?? [{ date: '', kind: 'local' as const, pickupAreas: household.profile.pickupAreas }]).map(option => ({ ...option, id: crypto.randomUUID() })));

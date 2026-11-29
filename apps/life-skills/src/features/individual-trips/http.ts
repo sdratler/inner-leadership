@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../lib/errors.ts';
-import { failureResponse,readJson,successResponse } from '../../lib/http/json.ts';
+import { AppError, errorEnvelope } from '../../lib/errors.ts';
+import { readJson } from '../../lib/http/json.ts';
 import { verifyCsrfToken,verifyMutationOrigin } from '../../lib/security/csrf.ts';
 import { SESSION_COOKIE } from '../../lib/security/session.ts';
 import { enforceRateLimit,opaqueRateLimitKey,type RateLimitStore } from '../../lib/security/rate-limit.ts';
@@ -12,7 +12,25 @@ import type { IdentitySessions } from '../identity/session-adapter.ts';
 import type { Actor } from '../identity/types.ts';
 import { tripCommandSchema } from './contract.ts';
 import type { IndividualTripStore } from './store.ts';
-import { individualTripRegistrationSchema,type IndividualTripRegistrationService } from './registration-service.ts';
+import { individualTripRegistrationSchema,individualTripResendSchema,type IndividualTripRegistrationService } from './registration-service.ts';
+import { individualTripIntakeClaimSchema } from './intake-contract.ts';
+
+const methods: Record<string, readonly string[]> = {
+ '/api/individual-trips': ['GET','POST'],
+ '/api/individual-trips/register': ['POST'],
+ '/api/individual-trips/resend': ['POST'],
+ '/api/individual-trips/intake': ['GET','POST'],
+ '/api/individual-trips/intake/dismiss': ['POST'],
+ '/api/individual-trips/owner-action': ['POST'],
+ '/api/individual-trips/chat-grants': ['GET','POST'],
+};
+function successResponse(data:unknown, requestId:string, status=200) {
+ return Response.json({ok:true,data,requestId,serverTime:new Date().toISOString()},{status});
+}
+export function tripFailureResponse(error:unknown, requestId:string) {
+ const {body,status}=errorEnvelope(error,requestId);
+ return secure(Response.json({...body,serverTime:new Date().toISOString()},{status}));
+}
 
 export function tripCookie(request:Request,name:string):string|undefined {
  const found=(request.headers.get('cookie')??'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(name+'='));
@@ -37,7 +55,7 @@ function secure(response:Response):Response{
  response.headers.set('Cache-Control','private, no-store');response.headers.set('Referrer-Policy','no-referrer');
  response.headers.set('X-Content-Type-Options','nosniff');response.headers.set('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");return response;
 }
-/** The public form creates an invitation only. Household access always passes
+/** The public form saves an intake. Household access always passes
  * native session, verified-adult and explicit program-membership checks. */
 export class IndividualTripsHttp {
  constructor(private readonly deps:TripHttpDependencies){}
@@ -48,13 +66,18 @@ export class IndividualTripsHttp {
    const {config}=this.deps,url=new URL(request.url),path=url.pathname;
    if(!config.enabled)throw new AppError('UNAVAILABLE');
    if(url.origin!==config.origin||url.search)throw new AppError('INVALID_REQUEST');
-   if(!(['/api/individual-trips','/api/individual-trips/register','/api/individual-trips/owner-action','/api/individual-trips/chat-grants'].includes(path))||!['GET','POST'].includes(request.method)||!['/api/individual-trips','/api/individual-trips/chat-grants'].includes(path)&&request.method!=='POST')throw new AppError('NOT_FOUND');
+   if(!methods[path]?.includes(request.method))throw new AppError('NOT_FOUND');
    if(request.method==='POST')verifyMutationOrigin(request,config.origin);
-   if(path==='/api/individual-trips/register'){
+   if(path==='/api/individual-trips/register'||path==='/api/individual-trips/resend'){
     const token=tripCookie(request,'__Host-ls-preauth');if(!token)throw new AppError('FORBIDDEN');
     verifyCsrfToken(request.headers.get('x-csrf-token'),csrfSecret(token,config.csrfKey,'preauth'));
     await this.deps.auth.assertPreauth(token);
     await this.limit('registration-shared-network',30,3600000);
+    if(path.endsWith('/resend')){
+     const input=await readJson(request,individualTripResendSchema);
+     await this.limit('registration-email:'+input.email,5,3600000);
+     return secure(successResponse(await this.deps.registration.resend(input,requestId),requestId,202));
+    }
     const input=await readJson(request,individualTripRegistrationSchema);
     await this.limit('registration-email:'+input.email,5,3600000);
     return secure(successResponse(await this.deps.registration.register(input,requestId),requestId,202));
@@ -62,6 +85,17 @@ export class IndividualTripsHttp {
    const token=tripCookie(request,SESSION_COOKIE);if(!token)throw new AppError('UNAUTHENTICATED');
    const actor=await this.deps.sessions.actor(token);
    await this.limit('account:'+actor.id,150);
+   if(path==='/api/individual-trips/intake/dismiss'){
+    verifyCsrfToken(request.headers.get('x-csrf-token'),this.deps.sessions.csrf(token));
+    const {operationId}=await readJson(request,z.object({operationId:z.uuid()}).strict());
+    return secure(successResponse(await this.deps.trips.dismissIntake(actor,operationId),requestId));
+   }
+   if(path==='/api/individual-trips/intake'){
+    if(request.method==='GET')return secure(successResponse(await this.deps.trips.pendingIntakes(actor),requestId));
+    verifyCsrfToken(request.headers.get('x-csrf-token'),this.deps.sessions.csrf(token));
+    const claim=await readJson(request,individualTripIntakeClaimSchema);
+    return secure(successResponse(await this.deps.trips.claimIntake(actor,claim),requestId));
+   }
    if(request.method==='GET'&&path.endsWith('/chat-grants')){
     if(!this.deps.siteChat||!this.deps.capabilities.siteChat)throw new AppError('UNAVAILABLE');
     return secure(successResponse(await this.deps.siteChat.connections(actor),requestId));
@@ -95,6 +129,6 @@ export class IndividualTripsHttp {
    // Invoice identity, URL and money come exclusively from a verified lookup.
    if(input.command.type==='invoice.attach')throw new AppError('FORBIDDEN');
    return secure(successResponse(await this.deps.trips.execute(actor,input.command,input.adultConfirmed===true),requestId));
-  }catch(error){return secure(failureResponse(error,requestId));}
+  }catch(error){return tripFailureResponse(error,requestId);}
  }
 }

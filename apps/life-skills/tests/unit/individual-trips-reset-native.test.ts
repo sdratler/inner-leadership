@@ -24,12 +24,42 @@ import { CaseService } from '../../src/features/cases/service.ts';
 import { takeAuthTokenFragment } from '../../src/features/identity/client.ts';
 import { loginReturnDestination } from '../../src/features/identity/login-return.ts';
 import { scheduleResetDelivery } from '../../src/providers/email/reset-delivery.ts';
+import {INDIVIDUAL_TRIP_REGISTRATION_VERSION,IndividualTripRegistrationService} from '../../src/features/individual-trips/registration-service.ts';
+import {scheduleRegistrationDelivery} from '../../src/features/individual-trips/registration-mail.ts';
 
 // Actual identity HTTP, SQL, one-request outbox dispatch, token consumption and
 // fresh login, in a nonce-owned memory database. Gmail is a synthetic boundary.
 const network = vi.fn(async () => { throw new Error('REAL_NETWORK_NOT_ADMITTED'); });
 beforeEach(() => { mail.messages = []; mail.displayNames = []; network.mockClear(); vi.stubGlobal('fetch', network); });
 afterEach(() => { expect(network).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
+it.each(['en','he'] as const)('emails a returning Fishing parent their form and a fresh recovery link in %s',async locale=>{
+ const fx=await tripDatabase();
+ try{
+  const service=new IndividualTripRegistrationService(fx.store,fx.config,fx.clock),profile={guardianName:'Synthetic parent',phone:'',pickupAreas:[],contactConsent:true,marketingConsent:false};
+  await fx.trips.execute(fx.parent.actor,{type:'household.create',operationId:randomUUID(),expectedRevision:0,profile},true);
+  const db='postgresql://local-test-only',runtime={config:fx.config,clock:fx.clock,store:{...fx.store,bindDatabaseTarget:(target:string)=>target===db?fx.store:null}};
+  const env={LS_AUTH_EMAIL_ENABLED:'true',LS_AUTH_EMAIL_PROVIDER:'gmail',LS_AUTH_GOOGLE_CLIENT_ID:'fixture',LS_AUTH_GOOGLE_CLIENT_SECRET:'fixture',LS_AUTH_GOOGLE_REFRESH_TOKEN:'fixture',LS_AUTH_EMAIL_FROM:'office@bneineviimacademy.org',
+    LS_INDIVIDUAL_TRIPS_ENABLED:'true',LS_INDIVIDUAL_TRIPS_WORKSPACE_ID:fx.workspace,LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ENABLED:'true',LS_DATABASE_URL:db};
+  const admission={purpose:INDIVIDUAL_TRIP_REGISTRATION_VERSION,origin:fx.origin,workspaceId:fx.workspace,databaseUrl:db} as const;
+  for(const purpose of ['register','resend'] as const){
+   const requestId=randomUUID(),operationId=randomUUID(),email=fx.parent.email;
+   const result=purpose==='register'?await service.register({email,locale,operationId,displayName:profile.guardianName,adultConfirmed:true,intake:{profile,
+      children:[{clientId:randomUUID(),name:'Child',age:11,mediaUse:false,ownsRod:false,fishingExperience:''}],availability:[]}},requestId):await service.resend({email,locale,operationId},requestId);
+   const request=new Request(fx.origin+'/api/individual-trips/'+purpose,{method:'POST',headers:{'x-ls-locale':locale}});
+   const response=Response.json({ok:true,data:result,requestId,serverTime:fx.clock.now().toISOString()},{status:202});
+   const jobs:(()=>Promise<void>)[]=[];
+   await scheduleRegistrationDelivery(request,response,runtime,env,job=>jobs.push(job),admission);
+   expect(jobs).toHaveLength(1);await jobs[0]!();await jobs[0]!();
+   expect(mail.messages).toHaveLength(purpose==='register'?1:2);const message=mail.messages.at(-1)!;
+   expect(message.to).toBe(email);const links=message.text.split('\n').filter(line=>line.startsWith(fx.origin+'/')).map(line=>new URL(line));
+   if(purpose==='register'){expect(links).toHaveLength(2);expect(links[0]!.hash).toBe('');expect(links[0]!.searchParams.has('mode')).toBe(false);}
+   expect(links.every(link=>link.pathname==='/'+locale+'/login' && link.searchParams.get('next')==='/'+locale+'/trips')).toBe(true);
+   expect(links.at(-1)!.searchParams.get('mode')).toBe('reset');expect(links.at(-1)!.hash.startsWith('#token=')).toBe(true);
+   expect((await fx.trips.read(fx.parent.actor)).households[0]?.children).toHaveLength(0);
+   fx.time.now=new Date(fx.clock.now().getTime()+61000);
+  }
+ }finally{await fx.db.close();}
+},30000);
 it.each(['en', 'he'] as const)('%s Fishing reset runs through native preauth → request → one mail → reset → fresh login and bounded return', async locale => {
   const fx = await tripDatabase();
   try {

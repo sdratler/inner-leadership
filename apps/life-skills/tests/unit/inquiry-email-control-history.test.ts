@@ -7,12 +7,13 @@ const files=(JSON.parse(readFileSync(new URL('manifest.json',root),'utf8')) as {
 const history=(indexes:number[])=>indexes.map(i=>({name:files[i]!.name,checksum:files[i]!.checksum}));
 const prefix=Array.from({length:67},(_,i)=>i);
 it('keeps normal ordered prefixes and recognizes only exact selective Fishing schema history',()=>{
- expect(files).toHaveLength(73);expect(files.slice(70,72).map(x=>({name:x.name,sha256:x.checksum}))).toEqual(INQUIRY_EMAIL_CONTROL_MIGRATIONS);
- expect(planMigrations(files,history([...prefix,70])).map(x=>x.name)).toEqual([files[67]!.name,files[68]!.name,files[69]!.name,files[71]!.name,files[72]!.name]);
- expect(planMigrations(files,history([...prefix,70,71])).map(x=>x.name)).toEqual([...files.slice(67,70),files[72]!].map(x=>x.name));
- expect(planMigrations(files,history([...prefix,67,70,71])).map(x=>x.name)).toEqual([...files.slice(68,70),files[72]!].map(x=>x.name));
- expect(planMigrations(files,history([...prefix,67,68,69,70,71]))).toEqual([files[72]!]);
- expect(planMigrations(files,history([...prefix,70,71,72])).map(f=>f.name)).toEqual(files.slice(67,70).map(f=>f.name));
+ expect(files).toHaveLength(74);expect(files.slice(70,72).map(x=>({name:x.name,sha256:x.checksum}))).toEqual(INQUIRY_EMAIL_CONTROL_MIGRATIONS);
+ expect(planMigrations(files,history([...prefix,70])).map(x=>x.name)).toEqual([...files.slice(67,70),...files.slice(71)].map(x=>x.name));
+ expect(planMigrations(files,history([...prefix,70,71])).map(x=>x.name)).toEqual([...files.slice(67,70),...files.slice(72)].map(x=>x.name));
+ expect(planMigrations(files,history([...prefix,67,70,71])).map(x=>x.name)).toEqual([...files.slice(68,70),...files.slice(72)].map(x=>x.name));
+ expect(planMigrations(files,history([...prefix,67,68,69,70,71]))).toEqual(files.slice(72));
+ expect(planMigrations(files,history([...prefix,70,71,72])).map(f=>f.name)).toEqual([...files.slice(67,70),files[73]!].map(f=>f.name));
+ expect(planMigrations(files,history([...prefix,70,71,72,73])).map(f=>f.name)).toEqual(files.slice(67,70).map(f=>f.name));
 });
 it('refuses unrelated gaps, forged history, frozen deferred SQL drift and new SQL drift',()=>{
  for(const indices of [[...prefix,71],[...prefix.slice(0,-1),70,71],[...prefix,68,70,71],[...prefix,70,71,71]])expect(()=>planMigrations(files,history(indices))).toThrow('MIGRATION_HISTORY_DIVERGED');
@@ -22,4 +23,7 @@ it('refuses unrelated gaps, forged history, frozen deferred SQL drift and new SQ
   const changed:Migration[]=files.map((x,i)=>i===index?{...x,sql:x.sql+'\n-- changed'}:x);
   expect(()=>planMigrations(changed,selected)).toThrow('MIGRATION_HISTORY_DIVERGED');
  }
+ const installed=history([...prefix,70,71,72,73]);
+ for(const index of [72,73])expect(()=>planMigrations(files.map((x,i)=>i===index?{...x,sql:x.sql+'\n-- drift'}:x),installed)).toThrow('MIGRATION_HISTORY_DIVERGED');
+ expect(()=>planMigrations(files,history([...prefix,70,71,73]))).toThrow('MIGRATION_HISTORY_DIVERGED');
 });
