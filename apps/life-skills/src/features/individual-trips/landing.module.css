@@ -6,6 +6,7 @@
 .brand strong { display:block; max-width:31ch; font-size:.92rem; line-height:1.35; font-weight:750; }
 .brand span { display:block; font-size:.73rem; color:#657785; margin-top:4px; letter-spacing:.08em; }
 .headerContact { display:flex; align-items:center; gap:10px; min-height:44px; color:#173b59; font-size:.83rem; font-weight:650; text-decoration:none; }
+.headerLinks{display:flex;align-items:center;gap:18px}.localeNav{display:flex;align-items:center;gap:4px}.localeNav a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px;color:#173b59;text-decoration:none;font-size:14px;border-radius:6px}.localeNav a[aria-current=page]{background:#edf3f7;font-weight:700}.localeNav a:focus-visible{outline:3px solid #146788;outline-offset:3px}.compactShare{display:flex;flex-wrap:wrap;gap:10px}.compactShare .secondary{min-height:44px;font-size:14px;padding:9px 16px;min-width:0}
 .hero { display:grid; grid-template-columns:minmax(0,2.25fr) minmax(0,1fr); grid-template-areas:"photo intro" "photo actions"; grid-template-rows:auto 1fr; gap:0 32px; padding-block:34px 46px; align-items:start; }
 .intro { grid-area:intro; padding-top:24px; }
 .eyebrow { color:#805c17; font-size:.73rem; font-weight:750; letter-spacing:.1em; text-transform:uppercase; margin:0 0 18px; }
@@ -66,6 +67,7 @@
 .page[dir="rtl"] h1,.page[dir="rtl"] h2 { font-family:"Heebo",Arial,sans-serif; letter-spacing:-.025em; font-weight:700; }
 .page[dir="rtl"] .photoTitle { font-family:Georgia,"Times New Roman",serif; font-weight:550; letter-spacing:-.025em; }
 @media(max-width:760px) {
+ .headerLinks{flex-direction:column;align-items:flex-end;gap:0}.localeNav a{font-size:12px;padding-inline:6px}.headerContact{justify-content:flex-end}
   .header { gap:12px; padding-block:14px; }.brand { gap:12px; }.brand img { width:64px; }.brand strong { font-size:.81rem; }.brand span { font-size:.69rem; }.headerContact { font-size:.74rem; max-width:14ch; text-align:end; }
   .hero { grid-template-columns:minmax(0,1fr); grid-template-areas:"photo" "actions" "intro"; gap:23px; padding-block:22px 34px; }.intro { padding:0; }.eyebrow { margin-bottom:10px; }.intro h2 { font-size:clamp(1.8rem,7vw,2.7rem); max-width:21ch; margin-bottom:12px; }.pillars { font-size:.74rem; padding-bottom:10px; }.lead { font-size:.94rem; max-width:54ch; }.page .photoTitle { font-size:clamp(1.32rem,6vw,2.7rem); }.photoMotto { font-size:clamp(.68rem,2.7vw,.95rem); }.heroActions { padding-top:0; max-width:none; }.expectation { max-width:65ch; }
   .section { padding-block:36px; }.gains { grid-template-columns:repeat(2,minmax(0,1fr)); gap:25px; }.gains p { font-size:.82rem; }.learning { grid-template-columns:1fr; gap:24px; padding:25px; margin-bottom:36px; }.learning ul { gap:12px 16px; }.plan .primary { width:100%; min-width:0; }.page h2 { font-size:1.8rem; }

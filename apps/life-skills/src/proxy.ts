@@ -14,6 +14,8 @@ import { publicGroupApplicationEnvironmentEnabled } from "./features/group-appli
 import { canonicalForwardedRequest } from "./features/integration/canonical-forwarded-request.ts";
 import { seminarPublicPath } from "./features/seminar/config.ts";
 import { individualTripReleasePath,individualTripPublicAsset } from './features/individual-trips/route-admission.ts';
+import { currentTripPublicConfig } from './features/individual-trips/public-photo.ts';
+import { tripPortalUrl } from './features/individual-trips/metadata.ts';
 
 const intakeIdentityRoutes = new Set([
   "/api/identity/csrf", "/api/identity/login", "/api/identity/session",
@@ -92,8 +94,11 @@ export function proxy(request: NextRequest) {
   try { env = parseEnvironment(process.env); } catch {
     return decorate(NextResponse.json({ ok:false, error:{ code:"UNAVAILABLE" }, requestId:crypto.randomUUID() },{status:503}), securityHeaders(nonce,false,false));
   }
-  const headers = securityHeaders(nonce, env.NODE_ENV === "development", env.LS_APP_ORIGIN.startsWith("https:"));
   const pathname = request.nextUrl.pathname;
+  const publicGallery = process.env.LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED === 'true' &&
+    /^\/(en|he)\/florida(?:\/trips)?\/?$/.test(pathname);
+  const gallery = publicGallery ? (request.headers.get('x-jlfa-public-site') === 'bna-v1' ? 'gateway' : 'native') : undefined;
+  const headers = securityHeaders(nonce, env.NODE_ENV === "development", env.LS_APP_ORIGIN.startsWith("https:"), gallery);
   const tripsPath=individualTripReleasePath(pathname,process.env);
   if((/^\/(en|he)\/trips(?:\/|$)/.test(pathname)||/^\/api\/individual-trips(?:\/|$)/.test(pathname)||/^\/(en|he)\/florida\/trips\/?$/.test(pathname))&&!tripsPath)return decorate(new NextResponse(null,{status:404}),headers);
   if (pathname === "/fish" || pathname === "/fish/") {
@@ -211,6 +216,13 @@ export function proxy(request: NextRequest) {
     }
   }
   if (pathname === "/") return decorate(NextResponse.redirect(new URL(isolatedPreviewPerimeter ? "/he/preview" : privateMode ? "/he/login" : "/he/foundation", request.url)),headers);
+  const apply = /^\/(en|he)\/florida\/apply\/?$/.exec(pathname);
+  if (apply && groupApplicationPath && process.env.LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED === 'true') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return decorate(new NextResponse(null,{status:405}),headers);
+    const locale = apply[1] === 'he' ? 'he' : 'en';
+    if (!currentTripPublicConfig(locale)) return decorate(new NextResponse(null,{status:404}),headers);
+    return decorate(NextResponse.redirect(tripPortalUrl(locale)),headers);
+  }
   const inbound = new Headers(request.headers);
   // Never forward a caller-supplied return path into the private layout.
   inbound.delete("x-ls-practitioner-return");

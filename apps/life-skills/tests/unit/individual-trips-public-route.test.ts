@@ -9,14 +9,14 @@ afterEach(()=>vi.unstubAllEnvs());
 it.each(['en','he'] as const)('uses the actual configured registration capability for the healthy %s page and preview',async locale=>{
  vi.mocked(individualTripsRuntime).mockResolvedValue({providerAvailability:{registration:'configured'}} as Awaited<ReturnType<typeof individualTripsRuntime>>);
  const page=await Page(request(locale)),markup=renderToStaticMarkup(page),metadata=await generateMetadata(request(locale));
- expect(page.props.signupOpen).toBe(true);expect(markup).toContain(`href="/${locale}/trips"`);
+ expect(page.props.signupOpen).toBe(true);expect(markup).toContain(`href="https://life-skills.bneineviimacademy.org/${locale}/trips"`);
  expect(metadata.description).toMatch(locale==='en'?/for free/:/ללא עלות/);
 });
 it.each(['disabled','unavailable','throws'] as const)('keeps the public page open with contact actions when native signup is %s',async registration=>{
  if(registration==='throws')vi.mocked(individualTripsRuntime).mockRejectedValue(new Error('private configuration unavailable'));
  else vi.mocked(individualTripsRuntime).mockResolvedValue({providerAvailability:{registration}} as Awaited<ReturnType<typeof individualTripsRuntime>>);
  const page=await Page(request('en')),markup=renderToStaticMarkup(page),metadata=await generateMetadata(request('en'));
- expect(page.props.signupOpen).toBe(false);expect(markup).not.toContain('href="/en/trips"');expect(markup).toContain('Ask about dates on WhatsApp');
+ expect(page.props.signupOpen).toBe(false);expect(markup).not.toContain('href="https://life-skills.bneineviimacademy.org/en/trips"');expect(markup).toContain('Ask about dates on WhatsApp');
  expect(metadata.description).not.toContain('for free');expect(JSON.stringify(metadata)).not.toContain('private configuration');
 });
 it('does not initialize private runtime when the public release flag is closed',async()=>{

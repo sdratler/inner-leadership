@@ -1,5 +1,5 @@
 import { AppError } from '../../lib/errors.ts';
-import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes } from './contract.ts';
+import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes, isCurrentTripChildEligible } from './contract.ts';
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
@@ -206,7 +206,8 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     } else family.children.push({ id: nextId(), ...command.child });
     touched.add(family.id); reply.id = existing?.id ?? family.children.at(-1)!.id;
   } else if (command.type === 'availability.save') {
-    const family = parent ?? fail('FORBIDDEN'); ensure(family.children.some(row => row.id === command.childId), 'NOT_FOUND');
+    const family = parent ?? fail('FORBIDDEN'), child = family.children.find(row => row.id === command.childId) ?? fail('NOT_FOUND');
+    ensure(isCurrentTripChildEligible(child), 'INVALID_REQUEST');
     ensure(command.options.every(row => sunday(row.date)), 'INVALID_REQUEST');
     ensure(new Set(command.options.map(row => `${row.date}:${row.kind}`)).size === command.options.length, 'INVALID_REQUEST');
     const existing = command.requestId ? family.availability.find(row => row.id === command.requestId) ?? fail('NOT_FOUND') : undefined;
@@ -222,8 +223,13 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     request.status = 'withdrawn'; touched.add(family.id); reply.id = request.id;
   } else if (command.type === 'seasonal.save') {
     const family = parent ?? fail('FORBIDDEN'); ensure(command.childIds.every(id => family.children.some(row => row.id === id)), 'NOT_FOUND');
+    ensure(command.childIds.every(id => isCurrentTripChildEligible(family.children.find(row => row.id === id)!)), 'INVALID_REQUEST');
     ensure(new Set(command.periods).size === command.periods.length && command.possibleWeeks.every(value => validDate(value) && Number(value.slice(0, 4)) === command.year), 'INVALID_REQUEST');
     const existing = family.seasonal.find(row => row.season === command.season && row.year === command.year);
+    if (existing) {
+      existing.history ??= [];
+      existing.history.push({ childIds: existing.childIds, periods: existing.periods, possibleWeeks: existing.possibleWeeks, pickupAreas: existing.pickupAreas, note: existing.note, status: existing.status, replacedAt: now });
+    }
     const value = { id: existing?.id ?? nextId(), season: command.season, year: command.year, childIds: command.childIds, periods: command.periods, possibleWeeks: command.possibleWeeks, pickupAreas: command.pickupAreas, note: command.note, status: 'interested' as const };
     if (existing) Object.assign(existing, value); else family.seasonal.push(value);
     touched.add(family.id); reply.id = value.id;

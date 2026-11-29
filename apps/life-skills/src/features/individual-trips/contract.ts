@@ -5,10 +5,15 @@ export const TRIP_TIME_ZONE = 'America/New_York' as const;
 export type TripKind = 'local' | 'keys';
 export type TripActor = { accountId: string; role: 'owner' | 'parent'; householdId?: string };
 export type TripChild = { id: string; name: string; age: number; mediaUse: boolean; fishingExperience: string; ownsRod: boolean };
+/** Current request eligibility; household profiles and prior offers keep their original scope. */
+export function isCurrentTripChildEligible(child: Pick<TripChild, 'age'>): boolean {
+  return Number.isInteger(child.age) && child.age >= 9 && child.age <= 15;
+}
 export type TripProfile = { guardianName: string; phone: string; pickupAreas: string[]; contactConsent: boolean; marketingConsent: boolean };
 export type TripOption = { date: string; kind: TripKind; pickupAreas: string[] };
 export type TripAvailability = { id: string; childId: string; selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; createdAt: string; history: { selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; replacedAt: string }[] };
-export type TripSeasonalInterest = { id: string; season: 'summer' | 'pesach'; year: number; childIds: string[]; periods: ('before' | 'during' | 'after' | 'dates_unsure')[]; possibleWeeks: string[]; pickupAreas: string[]; note: string; status: 'interested' | 'withdrawn' };
+type TripSeasonalSelection = { childIds: string[]; periods: ('before' | 'during' | 'after' | 'dates_unsure')[]; possibleWeeks: string[]; pickupAreas: string[]; note: string; status: 'interested' | 'withdrawn' };
+export type TripSeasonalInterest = TripSeasonalSelection & { id: string; season: 'summer' | 'pesach'; year: number; history?: (TripSeasonalSelection & { replacedAt: string })[] };
 export type TripHousehold = { id: string; ownerAccountId: string; revision: number; profile: TripProfile; children: TripChild[]; availability: TripAvailability[]; seasonal: TripSeasonalInterest[]; createdAt: string };
 export type TripPrice = { firstMinor: number; siblingMinor: number };
 export type TripDepartureInput = {

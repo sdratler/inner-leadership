@@ -20,6 +20,8 @@
 .languages{display:flex;align-items:center;flex:none;gap:2px}
 .languages button{min-block-size:48px;min-inline-size:48px;padding:8px;border:0;border-radius:8px;background:transparent;color:#092668;font-size:15px;cursor:pointer}
 .languages button[aria-pressed=true]{background:#edf3f7;font-weight:700}
+.languages .nativeLanguage{display:inline-flex;align-items:center;justify-content:center;min-block-size:48px;min-inline-size:48px;padding:8px;border:0;border-radius:8px;background:transparent;color:#092668;font-size:15px;text-decoration:none}.languages .nativeLanguage[aria-current=page]{background:#edf3f7;font-weight:700}
+.page[data-current-body=true] .whatsapp{visibility:hidden;pointer-events:none}
 .page .action{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-block-size:52px;max-inline-size:100%;padding:12px 24px;border:1px solid #fdc844;border-radius:8px;background:#fdc844;color:#041858;text-decoration:none;font-weight:700;font-size:18px;line-height:1.4;cursor:pointer;overflow-wrap:normal}
 .action:hover{background:#ffda67}.action:disabled{opacity:.55;cursor:default}
 .page .headerAction{font-size:16px;padding-inline:16px;min-block-size:48px;white-space:nowrap}

@@ -12,6 +12,8 @@ import {trip390ReservationNotice} from './academy-trip390-reservation-notice.ts'
 import {trip390StudentConduct} from './academy-trip390-student-conduct.ts';
 import {trip390LearningAssets} from './academy-trip390-learning-assets.ts';
 import {ACADEMY_CONTACT} from './academy-contact.ts';
+import {AcademyCurrentContent} from './academy-current-content.tsx';
+import {academyCurrentCopy,currentFishingContact,currentFishingPortal} from './academy-current-copy.ts';
 
 export type Trip390SaveResult =
  | {state:'saved'; operationId:string; reference:string; email:'pending'|'not_queued'|'queued'|'sent'|'unknown'|'canceled'}
@@ -77,8 +79,8 @@ function introHeading(text:string) {
 
 /** Candidate frontend. The existing integrator owns route mounting and the
  * admitted transport. Never map this payload into fabricated legacy fields. */
-export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reservationCollectionEnabled=false, submitInterest}: {
- initialLocale?:'en'|'he'; initialOpen?:boolean; reservationCollectionEnabled?:boolean; submitInterest?:(command:Trip390Command)=>Promise<Trip390SaveResult>;
+export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reservationCollectionEnabled=false, submitInterest,currentOffer=false,mainDomain=false}: {
+ initialLocale?:'en'|'he'; initialOpen?:boolean; reservationCollectionEnabled?:boolean; submitInterest?:(command:Trip390Command)=>Promise<Trip390SaveResult>;currentOffer?:boolean;mainDomain?:boolean;
 }) {
  const [locale, setLocale] = useState(initialLocale);
  const [children, setChildren] = useState<ChildDraft[]>([{id:'first', name:'', age:'', experience:'new'}]);
@@ -121,9 +123,12 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
  const documentLocale=operationLocale??locale;
  const conduct=trip390StudentConduct(documentLocale),reservationNotice=trip390ReservationNotice(documentLocale);
  const consentCopy=trip390Copy[documentLocale].form;
- const interestLabel=copy.hero.interest_cta;
+ const interestLabel=currentOffer?academyCurrentCopy[locale].reserve:copy.hero.interest_cta;
+ const portalHref=currentFishingPortal(locale);
+ const reserveHref=currentOffer?portalHref:'#interest';
 
  function openInterest(event?:React.MouseEvent<HTMLElement>) {
+  if(currentOffer){window.location.assign(portalHref);return;}
   event?.preventDefault();
   if (dialog.current?.open) return;
   const url=new URL(window.location.href);
@@ -161,14 +166,16 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
 
  useEffect(()=>{
   if(!initialOpen)return;
+  if(currentOffer){window.location.replace(portalHref);return;}
   // Apply the route hint after hydration/layout; it is not a controlled open
   // value, so closing an /apply dialog does not immediately reopen it.
   const frame=requestAnimationFrame(()=>setDialogOpen(true));
   return()=>cancelAnimationFrame(frame);
- },[initialOpen]);
+ },[initialOpen,currentOffer,portalHref]);
  useEffect(()=>{
   const sync=()=>{
    const hash=window.location.hash;
+   if(currentOffer&&['#interest','#academy-form'].includes(hash)){window.location.replace(portalHref);return;}
    if(dialogReturn.current&&(hash==='#interest'||hash==='#academy-form'))dialogReturn.current.pushed=window.history.state?.academyTrip390Dialog===true;
    setDialogOpen(hash==='#interest'||hash==='#academy-form');
    const item=Array.from(document.querySelectorAll<HTMLDetailsElement>('[data-trip390-faq]')).find(node=>'#'+node.id===hash);
@@ -177,7 +184,7 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
   if(window.location.hash)sync();
   window.addEventListener('popstate',sync);window.addEventListener('hashchange',sync);
   return()=>{window.removeEventListener('popstate',sync);window.removeEventListener('hashchange',sync);};
- },[]);
+ },[currentOffer,portalHref]);
 
  useLayoutEffect(()=>{
   const link=contact.current;
@@ -300,6 +307,16 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
   window.addEventListener('resize',layoutChanged);document.addEventListener('toggle',layoutChanged,true);layoutChanged();
   return()=>{invalidate();observer?.disconnect();image?.removeEventListener('load',layoutChanged);cancelAnimationFrame(frame);window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',layoutChanged);document.removeEventListener('toggle',layoutChanged,true);link.style.removeProperty('--contact-lift');link.style.visibility='';};
  },[locale,dialogOpen,menuOpen,heroReflow]);
+ // Current presentation keeps the historical hero dock without placing a
+ // floating control over the new gallery/native video controls. The historical
+ // measurement hook and its legacy caller contract stay unchanged above.
+ useLayoutEffect(()=>{
+  if(!currentOffer)return;
+  const surface=page.current;
+  const measure=()=>{if(surface)surface.dataset.currentBody=String((hero.current?.getBoundingClientRect().bottom??0)<=(header.current?.getBoundingClientRect().bottom??0));};
+  measure();window.addEventListener('scroll',measure,{passive:true});window.addEventListener('resize',measure);
+  return()=>{window.removeEventListener('scroll',measure);window.removeEventListener('resize',measure);delete surface?.dataset.currentBody;};
+ },[currentOffer]);
  useEffect(()=>{
   const node=dialog.current;
   if(!node)return;
@@ -353,7 +370,7 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
    frame=0;
    const line=(header.current?.getBoundingClientRect().bottom??0)+24;
    let current='';
-   navigation.forEach(id=>{if((document.getElementById(id)?.getBoundingClientRect().top??Infinity)<=line)current=id;});
+   (currentOffer?['past-trips','learn','about','faq']:navigation).forEach(id=>{if((document.getElementById(id)?.getBoundingClientRect().top??Infinity)<=line)current=id;});
    setActiveSection(current);
   };
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
@@ -361,7 +378,7 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
   if(page.current)observer?.observe(page.current);
   window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule);measure();
   return()=>{cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);};
- }, []);
+ }, [currentOffer]);
  useEffect(() => {
   const node=hero.current;
   const image=node?.querySelector('img');
@@ -481,14 +498,14 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
   finally {inFlight.current=false; setBusy(false);}
  }
 
- const navLinks = navigation.map(key=><a key={key} href={'#'+key} aria-current={activeSection===key ? 'location' : undefined} onClick={event=>{
+ const navLinks = (currentOffer?(['past-trips','learn','about','faq'] as const):navigation).map(key=><a key={key} href={'#'+key} aria-current={activeSection===key ? 'location' : undefined} onClick={event=>{
   event.preventDefault();setMenuOpen(false);setActiveSection(key);
   const target=document.getElementById(key);
   if(!target)return;
   if(window.location.hash!=='#'+key){window.history.pushState(window.history.state,'','#'+key);}
   const surface=document.documentElement;
   surface.scrollTo({top:surface.scrollTop+target.getBoundingClientRect().top-(header.current?.getBoundingClientRect().height??80)-20,behavior:'instant'});
- }}>{copy.nav[key]}</a>);
+ }}>{currentOffer?academyCurrentCopy[locale].nav[key as keyof typeof academyCurrentCopy.en.nav]:copy.nav[key as keyof typeof copy.nav]}</a>);
  const invalid = (id:string) => errorTarget===id ? {'aria-invalid':true as const,'aria-describedby':id+'-error'} : {};
  const fieldError = (id:string) => errorTarget===id?<small id={id+'-error'} className={styles.inlineError}>{error}</small>:null;
  const privacyPanel=<details name="trip390-notice" ref={privacyDisclosure} onToggle={oneInformationPanel}><summary>{reservationNotice.title}<span aria-hidden="true">+</span></summary><div className={styles.agreementPanel} tabIndex={0} role="region" aria-label={reservationNotice.title} data-reservation-notice-version={reservationNotice.version} data-reservation-notice-digest={reservationNotice.textDigest} lang={documentLocale}>{reservationNotice.paragraphs.map((paragraph,index)=><p key={index}>{paragraph}</p>)}</div></details>;
@@ -498,19 +515,20 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
   <header className={styles.header} ref={header}><div className={styles.headerInner}>
    <a className={styles.logo} href="#main" aria-label={copy.brand}><img src="/groups/brand/jlfa-logo-locked-v1.png" width="72" height="72" alt={copy.brand}/></a>
    <nav className={styles.desktopNav} aria-label={t('Academy navigation','ניווט באקדמיה')}>{navLinks}</nav>
-   <div className={styles.languages} aria-label={t('Website language','שפת האתר')}>{(['en','he'] as const).map(value=><button key={value} type="button" lang={value} aria-pressed={value===locale} onClick={()=>changeLocale(value)}>{value==='en'?'English':'עברית'}</button>)}</div>
-   <a className={`${styles.action} ${styles.headerAction}`} href="#interest" onClick={openInterest}>{interestLabel}</a>
+   <div className={styles.languages} aria-label={t('Website language','שפת האתר')}>{(['en','he'] as const).map(value=>currentOffer?<a className={styles.nativeLanguage} key={value} lang={value} aria-current={value===locale?'page':undefined} href={mainDomain?(value==='he'?'/he/fishing-academy':'/fishing-academy'):`/${value}/florida`}>{value==='en'?'English':'עברית'}</a>:<button key={value} type="button" lang={value} aria-pressed={value===locale} onClick={()=>changeLocale(value)}>{value==='en'?'English':'עברית'}</button>)}</div>
+   <a className={`${styles.action} ${styles.headerAction}`} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a>
    <button className={styles.menuButton} ref={menuButton} type="button" aria-label={menuOpen?t('Close menu','סגירת התפריט'):t('Open menu','פתיחת התפריט')} aria-expanded={menuOpen} aria-controls="trip390-menu" onClick={()=>setMenuOpen(value=>!value)}>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{menuOpen?<path d="m6 6 12 12M6 18 18 6"/>:<path d="M4 6h16M4 12h16M4 18h16"/>}</svg>
    </button>
-   <nav id="trip390-menu" className={styles.mobileNav} hidden={!menuOpen} aria-label={t('Mobile Academy navigation','ניווט נייד באקדמיה')}>{navLinks}<a className={styles.action} href="#interest" onClick={openInterest}>{interestLabel}</a></nav>
+   <nav id="trip390-menu" className={styles.mobileNav} hidden={!menuOpen} aria-label={t('Mobile Academy navigation','ניווט נייד באקדמיה')}>{navLinks}<a className={styles.action} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a></nav>
   </div></header>
   <main id="main" tabIndex={-1}>
    <section className={styles.hero} ref={hero} {...desktopGeometry} data-reflow={heroReflow?'true':undefined} aria-labelledby="trip390-title">
     <picture><source media="(max-width:767px), (max-width:999px) and (orientation:portrait)" srcSet="/groups/academy/hero-mobile-20261018.png" width="1143" height="2048"/><img src="/groups/academy/hero-desktop-20261018.png" width="2048" height="1143" alt={copy.exact.hero.alt} fetchPriority="high"/></picture>
     <div className={styles.heroText} data-hero-heading><p className={styles.heroEyebrow}><span aria-hidden="true"/>{copy.hero.eyebrow}<span aria-hidden="true"/></p><h1 id="trip390-title" lang="en" dir="ltr"><span>Jewish Leadership</span><span>Fishing Academy</span></h1></div>
-    <div className={styles.heroAction} data-hero-action data-jlfa-hero-action><p className={styles.heroPillars} data-jlfa-pillars>{copy.hero.pillars}</p><a data-jlfa-reserve className={styles.action} href="#interest" onClick={openInterest}>{interestLabel}</a></div>
+    <div className={styles.heroAction} data-hero-action data-jlfa-hero-action><p className={styles.heroPillars} data-jlfa-pillars>{copy.hero.pillars}</p><a data-jlfa-reserve className={styles.action} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a></div>
    </section>
+   {currentOffer?<AcademyCurrentContent locale={locale} mainDomain={mainDomain}/>:<>
    <section data-jlfa-intro className={`${styles.section} ${styles.introduction}`} aria-labelledby="trip390-intro-title">
     <div className={styles.sectionHeading}><h2 id="trip390-intro-title">{introHeading(copy.intro.title)}</h2></div>
     <p className={styles.lead}>{copy.intro.body}</p><p data-jlfa-audience className={styles.audienceLine}>{copy.intro.audience}</p><div className={styles.introInclusions}>{copy.intro.inclusions.map(item=><div key={item.id}><h3>{item.title}</h3><p>{item.body}</p></div>)}</div>
@@ -565,9 +583,9 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
      </fieldset>
      <div className={styles.submitArea}><p className={styles.finePrint}>{copy.form.place_not_confirmed}</p>{(!submitInterest||!reservationCollectionEnabled)&&<p role="status">{t('New registration is currently unavailable.','הרישום החדש אינו זמין כרגע.')}</p>}<button className={styles.action} type="submit" disabled={!submitInterest||!reservationCollectionEnabled||busy||result?.state==='conflict'}>{busy?copy.form.sending:unresolved?t('Check same submission','בדיקת אותה פנייה'):copy.form.submit}</button></div>
     </form>}
-   </div></dialog>
+   </div></dialog></>}
   </main>
-  <footer className={styles.footer}><a href="#main" className={styles.footerBrand}><img src="/groups/brand/jlfa-logo-locked-v1.png" width="64" height="64" alt=""/><span>{copy.brand}</span></a><p className={styles.affiliation}>{copy.footer.affiliation}</p><nav className={styles.footerLinks} aria-label={t('Contact and privacy','יצירת קשר ופרטיות')}><a href={ACADEMY_CONTACT.telephone}>{copy.footer.contact}</a><a href={'https://wa.me/13054916674?text='+encodeURIComponent(copy.whatsapp_inquiry)} rel="noopener noreferrer" referrerPolicy="no-referrer">{copy.footer.whatsapp}</a><a href="#interest" onClick={openPrivacy}>{copy.footer.privacy}</a></nav></footer>
-   <a className={styles.whatsapp} ref={contact} data-contact-ready={initialContactDock.ready} hidden={dialogOpen||menuOpen} tabIndex={initialContactDock.tabIndex} aria-hidden={initialContactDock.ariaHidden} href={'https://wa.me/13054916674?text='+encodeURIComponent(copy.whatsapp_inquiry)} aria-label={t('Contact us on WhatsApp','דברו איתנו בוואטסאפ')} rel="noopener noreferrer" referrerPolicy="no-referrer"><AcademyWhatsAppIcon/></a>
+  {!currentOffer&&<footer className={styles.footer}><a href="#main" className={styles.footerBrand}><img src="/groups/brand/jlfa-logo-locked-v1.png" width="64" height="64" alt=""/><span>{copy.brand}</span></a><p className={styles.affiliation}>{copy.footer.affiliation}</p><nav className={styles.footerLinks} aria-label={t('Contact and privacy','יצירת קשר ופרטיות')}><a href={ACADEMY_CONTACT.telephone}>{copy.footer.contact}</a><a href={'https://wa.me/13054916674?text='+encodeURIComponent(copy.whatsapp_inquiry)} rel="noopener noreferrer" referrerPolicy="no-referrer">{copy.footer.whatsapp}</a><a href="#interest" onClick={openPrivacy}>{copy.footer.privacy}</a></nav></footer>}
+   <a className={styles.whatsapp} ref={contact} data-contact-ready={initialContactDock.ready} hidden={dialogOpen||menuOpen} tabIndex={initialContactDock.tabIndex} aria-hidden={initialContactDock.ariaHidden} href={currentOffer?currentFishingContact(locale):'https://wa.me/13054916674?text='+encodeURIComponent(copy.whatsapp_inquiry)} aria-label={t('Contact us on WhatsApp','דברו איתנו בוואטסאפ')} rel="noopener noreferrer" referrerPolicy="no-referrer"><AcademyWhatsAppIcon/></a>
  </div>;
 }

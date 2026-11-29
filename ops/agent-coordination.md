@@ -1,5 +1,15 @@
 # Fishing Academy coordination
 
+## Public-to-parent journey — 28 November 2026
+
+ALIGNMENT-01 / CLARIFICATION-01 continues the Fishing checkout from `44704145` on
+`codex/fishing-portal-alignment-20261128`. The existing integrator coordinates
+the current home mounts, media publication derivatives, gateway, release and controlled
+signup. The existing frontend lane covers the two public presentations. The parent
+portal lane covers household eligibility, request history and return navigation.
+The existing independent reviewer covers code, rendered desktop/mobile states and
+release evidence. Shared-header PR 229 and existing unrelated work remain separately owned.
+
 ## Individual trips — 27 November 2026
 
 Task: JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / HANDOVER-01,

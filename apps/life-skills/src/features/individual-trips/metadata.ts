@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { academyPath, type AcademyRouteMode } from '../group-application/academy-routing.ts';
 
 export type TripLandingLocale = 'en' | 'he';
 export type ApprovedTripPhoto = { src: string; width: number; height: number; alt: string };
@@ -6,21 +7,38 @@ export type TripLandingMetadataInput = { locale: TripLandingLocale; publicUrl: s
 export const TRIP_LOCKED_LOGO = '/groups/brand/jlfa-logo-locked-v1.png';
 export const TRIP_LANDING_COPY = {
   en: {
-    title: 'Choose a fishing day | Jewish Leadership Fishing Academy',
-    description: 'Fishing, Torah and self-governance with Rabbi Shlomo. Choose possible trip dates for your boys and register your family’s interest for free.',
-    invitation: 'Fishing, Torah and self-governance with Rabbi Shlomo. Choose possible trip dates for your boys. Free signup:',
+    title: 'Fishing trips for boys ages 9–15 | Jewish Leadership Fishing Academy',
+    description: 'Explore South Florida fishing trips for boys ages 9–15 with Rabbi Shlomo. Parents can request preferred dates for free.',
+    invitation: 'Join Rabbi Shlomo for a South Florida fishing trip for boys ages 9–15. See past trips and request a date for free.',
   },
   he: {
-    title: 'בוחרים יום של דיג | האקדמיה לדיג ולמנהיגות יהודית',
-    description: 'דיג, תורה והנהגה עצמית עם הרב שלמה. בחרו תאריכים אפשריים לבנים שלכם והירשמו ללא עלות.',
-    invitation: 'דיג, תורה והנהגה עצמית עם הרב שלמה. בחרו תאריכים אפשריים לבנים שלכם. הרשמה ללא עלות:',
+    title: 'טיולי דיג לבנים בגילי 9–15 | האקדמיה לדיג ולמנהיגות יהודית',
+    description: 'טיולי דיג בדרום פלורידה עם הרב שלמה לבנים בגילי 9–15. הורים יכולים לבקש תאריכים מועדפים ללא עלות.',
+    invitation: 'הצטרפו לטיול דיג עם הרב שלמה בדרום פלורידה לבנים בגילי 9–15. צפו בטיולים קודמים ובקשו תאריך ללא עלות.',
   },
 } as const;
 const TRIP_CONTACT_COPY={
-  en:{title:'Fishing days with Rabbi Shlomo | Jewish Leadership Fishing Academy',description:'Fishing, Torah and self-governance with Rabbi Shlomo. See our recent fishing day in Boca Raton and ask about possible trip dates for your boys.',invitation:'Fishing, Torah and self-governance with Rabbi Shlomo. Ask about possible trip dates for your boys:'},
-  he:{title:'ימי דיג עם הרב שלמה | האקדמיה לדיג ולמנהיגות יהודית',description:'דיג, תורה והנהגה עצמית עם הרב שלמה. הצצה ליום הדיג שלנו בבוקה רטון ופנייה לגבי תאריכים אפשריים לטיולים לבנים שלכם.',invitation:'דיג, תורה והנהגה עצמית עם הרב שלמה. אפשר לפנות לגבי תאריכים אפשריים לטיולים לבנים שלכם:'},
+  en:{title:'Fishing trips with Rabbi Shlomo | Jewish Leadership Fishing Academy',description:'Explore South Florida fishing trips for boys ages 9–15 and ask Rabbi Shlomo about dates.',invitation:'See our past fishing trips and ask Rabbi Shlomo about dates for boys ages 9–15.'},
+  he:{title:'טיולי דיג עם הרב שלמה | האקדמיה לדיג ולמנהיגות יהודית',description:'טיולי דיג בדרום פלורידה לבנים בגילי 9–15. אפשר לפנות לרב שלמה ולברר על תאריכים.',invitation:'צפו בטיולי דיג קודמים ופנו לרב שלמה לבירור תאריכים לבנים בגילי 9–15.'},
 } as const;
 export function tripLandingCopy(locale:TripLandingLocale,signupOpen=false){return signupOpen?TRIP_LANDING_COPY[locale]:TRIP_CONTACT_COPY[locale];}
+export const TRIP_SERVICE_ORIGIN = 'https://life-skills.bneineviimacademy.org';
+export function tripPortalUrl(locale: TripLandingLocale) {
+  return TRIP_SERVICE_ORIGIN + '/' + locale + '/trips';
+}
+export function fishingHomeMetadata(locale: TripLandingLocale, mode: AcademyRouteMode) {
+  const origin = mode === 'bna' ? 'https://bneineviimacademy.org' : TRIP_SERVICE_ORIGIN;
+  const home = (language: TripLandingLocale) => origin + academyPath(language, '', mode);
+  const {title, description} = TRIP_LANDING_COPY[locale];
+  const logo = origin + TRIP_LOCKED_LOGO;
+  return {
+    title, description, alternates: {canonical: home(locale), languages: {en: home('en'), he: home('he')}},
+    openGraph: {type: 'website', title, description, url: home(locale), locale: locale === 'he' ? 'he_IL' : 'en_US',
+      images: [{url: logo, alt: locale === 'he' ? 'האקדמיה לדיג ולמנהיגות יהודית' : 'Jewish Leadership Fishing Academy'}]},
+    twitter: {card: 'summary', title, description, images: [logo]},
+    icons: {icon: [{url: logo, type: 'image/png'}], apple: [{url: logo, type: 'image/png'}]},
+  } satisfies Metadata;
+}
 const hosts = new Set(['bneineviimacademy.org', 'life-skills.bneineviimacademy.org']);
 const publicPage = /^(?:\/(?:he\/)?fishing-academy(?:\/trips)?|\/(?:en|he)\/florida(?:\/trips)?)\/?$/;
 const publicPhoto = /^\/(?:groups\/(?:academy|people)|images|trips|individual-trips)\/[A-Za-z0-9_./-]+\.(?:jpe?g|png|webp)$/i;
