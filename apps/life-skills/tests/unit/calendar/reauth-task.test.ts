@@ -4,6 +4,9 @@ const state=vi.hoisted(()=>({index:0,session:vi.fn()}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useState:(value:unknown)=>{const i=state.index++;return [i===4?false:i===5?'auth':value,vi.fn()];},useEffect:()=>{},useRef:(value:unknown)=>({current:value}),useCallback:(fn:unknown)=>fn,useMemo:(fn:()=>unknown)=>fn()}));
 vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn(),replace:vi.fn()}),useSearchParams:()=>new URLSearchParams(),notFound:()=>{throw Error('NOT_FOUND');},redirect:(url:string)=>{throw Error(url);}}));
 vi.mock('../../../src/features/calendar/page-session.ts',()=>({calendarPageSession:state.session}));
+// This fixture follows a generic practitioner's retained task, independently
+// of the signed Fishing owner's separately tested workspace selection.
+vi.mock('../../../src/features/integration/fishing-owner-routing.ts',()=>({fishingOwnerWorkspace:async()=>false}));
 vi.mock('../../../src/features/calendar/form-support.tsx',()=>({useDialogGuard:()=>{},useCalendarMutation:()=>({locked:false,uncertain:false,run:vi.fn()})}));
 import Page from '../../../src/app/[locale]/app/calendar/page.tsx';
 import {CalendarWorkspace} from '../../../src/features/calendar/workspace.tsx';

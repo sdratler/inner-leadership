@@ -197,7 +197,7 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
     const allocations = state!.allocations.filter(item => item.offerId === offer.id && !item.restoredAt &&
       offer.children.some(child => child.childId === item.childId && child.status !== 'cancelled'));
     const creditApplied = allocations.filter(item => item.source === 'credit').reduce((sum,item) => sum + item.amountMinor,0);
-    const paymentsReceived = allocations.filter(item => item.source === 'receipt').reduce((sum,item) => sum + item.amountMinor,0);
+    const paymentsApplied = allocations.filter(item => item.source === 'receipt').reduce((sum,item) => sum + item.amountMinor,0);
     let paymentUrl: string | null = null;
     if (offer.invoice) { try { const url = new URL(offer.invoice.url); if (url.protocol === 'https:' && ['invoice.stripe.com', 'pay.stripe.com'].includes(url.hostname) && !url.username && !url.password) paymentUrl = url.href; } catch { /* no unverified external payment link */ } }
     const activeChildren = offer.children.filter(child => child.status !== 'cancelled');
@@ -216,7 +216,7 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
         {child.cancellationReceivedAt && <small>{t('Cancellation received', 'בקשת הביטול התקבלה')}: {dateTime(child.cancellationReceivedAt)}</small>}</li>)}</ul>
       <div className={styles.summaryLine}><span>{t('Quoted total · active children', 'סכום ההצעה · ילדים פעילים')}</span><strong><bdi>{money(quoted)}</bdi></strong></div>
       {creditApplied > 0 && <div className={styles.summaryLine}><span>{t('Household credit applied', 'זיכוי משפחתי שמומש')}</span><strong><bdi>{money(creditApplied)}</bdi></strong></div>}
-      <div className={styles.summaryLine}><span>{t('Payments received', 'תשלומים שהתקבלו')}</span><strong><bdi>{money(paymentsReceived)}</bdi></strong></div>
+      <div className={styles.summaryLine}><span>{t('Payments applied to active children', 'תשלומים ששויכו לילדים המשתתפים')}</span><strong><bdi>{money(paymentsApplied)}</bdi></strong></div>
       <div className={styles.summaryLine}><span>{t('Balance due', 'יתרה לתשלום')}</span><strong><bdi>{money(due)}</bdi></strong></div>
       <p className={styles.hint}>{t('Timely parent cancellation at least 24 hours before departure restores the paid value allocated to that child as household dollar credit. No voluntary cash refund. Other cancellation cases require review.', 'ביטול הורה לפחות 24 שעות לפני היציאה מחזיר את הסכום ששויך לילד כזיכוי דולרי למשק הבית. אין החזר כספי מרצון. מקרים אחרים מחייבים בדיקה.')}</p>
       <p className={styles.hint}>{t('Payment deadline', 'מועד אחרון לתשלום')}: <strong>{dateTime(offer.paymentDeadline)}</strong> · {t('Delivery', 'מסירה')}: <Status value={offer.deliveryState} t={t} /></p>
