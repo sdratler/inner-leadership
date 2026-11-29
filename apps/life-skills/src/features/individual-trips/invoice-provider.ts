@@ -35,7 +35,13 @@ export class StripeTripInvoiceLookup implements TripInvoiceProvider {
   if(!account.success||account.data.id!==this.admission.accountId)throw new AppError('UNAVAILABLE');
   const parseInvoice=async()=>{
    const parsed=invoiceSchema.safeParse(await this.get('invoices/'+invoiceId+'?expand%5B%5D=amount_paid_off_stripe'));
-   if(!parsed.success||parsed.data.id!==invoiceId||parsed.data.livemode!==this.admission.livemode)throw new AppError('UNAVAILABLE');return parsed.data;
+   if(!parsed.success||parsed.data.id!==invoiceId||parsed.data.livemode!==this.admission.livemode)throw new AppError('UNAVAILABLE');
+   if(parsed.data.hosted_invoice_url!==null) {
+    let url:URL;
+    try { url=new URL(parsed.data.hosted_invoice_url); } catch { throw new AppError('UNAVAILABLE'); }
+    if(url.protocol!=='https:'||url.hostname!=='invoice.stripe.com'||url.username||url.password||url.port||url.hash)throw new AppError('UNAVAILABLE');
+   }
+   return parsed.data;
   };
   const invoice=await parseInvoice(),payments:VerifiedTripInvoice['payments']=[];
   let cursor='';
@@ -43,7 +49,15 @@ export class StripeTripInvoiceLookup implements TripInvoiceProvider {
    const list=z.object({object:z.literal('list'),has_more:z.boolean(),data:z.array(paymentSchema).max(100)}).safeParse(await this.get('invoice_payments?invoice='+invoiceId+'&limit=100'+(cursor?'&starting_after='+cursor:'')));
    if(!list.success)throw new AppError('UNAVAILABLE');
    for(const payment of list.data.data){if(payment.invoice!==invoiceId||payment.livemode!==this.admission.livemode||payments.some(p=>p.id===payment.id))throw new AppError('UNAVAILABLE');payments.push(payment);}
-   if(!list.data.has_more){const after=await parseInvoice();if(JSON.stringify(after)!==JSON.stringify(invoice))throw new AppError('CONFLICT');return{...invoice,payments};}
+   if(!list.data.has_more){
+    const after=await parseInvoice();
+    // Stripe rotates the hosted link token between GETs. Every monetary,
+    // customer, status and metadata field must still describe the same snapshot.
+    const stable=(row:typeof invoice)=>JSON.stringify({...row,hosted_invoice_url:row.hosted_invoice_url!==null,
+      metadata:Object.fromEntries(Object.entries(row.metadata).sort(([a],[b])=>a.localeCompare(b)))});
+    if(stable(after)!==stable(invoice))throw new AppError('CONFLICT');
+    return{...after,payments};
+   }
    cursor=list.data.data.at(-1)?.id??'';if(!cursor)throw new AppError('UNAVAILABLE');
   }
   throw new AppError('UNAVAILABLE');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../src/lib/errors.ts';
-import { TRIP_VERSION, isInternalTripCommand, tripCommandSchema } from '../../src/features/individual-trips/contract.ts';
+import { TRIP_VERSION, isInternalTripCommand, isCurrentTripChildEligible, tripCommandSchema } from '../../src/features/individual-trips/contract.ts';
 import type { TripActor, TripCommand, TripDepartureInput, TripState } from '../../src/features/individual-trips/contract.ts';
 import { applyTripCommand, departureCapacity, householdCreditMinor, initialTripState, projectTripState, tripDemand } from '../../src/features/individual-trips/engine.ts';
 
@@ -33,14 +33,15 @@ class Harness {
 function denied(work: () => unknown, code: AppError['code'] = 'CONFLICT') { expect(work).toThrowError(expect.objectContaining({ code })); }
 function allocatedLive(state: TripState) { return state.allocations.filter(row => !row.restoredAt).reduce((total, row) => total + row.amountMinor, 0); }
 
-describe('current 9–15 trip requests preserve the wider household and prior offers', () => {
+describe('current 9–17 trip requests preserve the wider household and prior offers', () => {
+  it.each([[8,false],[9,true],[15,true],[16,true],[17,true],[18,false]] as const)('applies the adopted age%i boundary', (age, eligible) => expect(isCurrentTripChildEligible({age})).toBe(eligible));
   it.each([1, 8, 9, 15, 16, 17])('keeps an age %i sibling profile and enforces eligibility for date and seasonal saves', age => {
     const h = new Harness(), family = h.family(), childId = family.children[0]!;
     h.run(family.parent, { type: 'child.save', childId, child: { name: 'Synthetic sibling', age, mediaUse: false, fishingExperience: '', ownsRod: false } });
     expect(h.state.households[0]!.children[0]!.age).toBe(age);
     const date = { type: 'availability.save', childId, selection: 'any', options: [{ date: '2026-12-06', kind: 'local', pickupAreas: ['boca'] }], note: '' };
     const season = { type: 'seasonal.save', season: 'pesach', year: 2027, childIds: [childId], periods: ['during'], pickupAreas: [], note: '' };
-    if (age >= 9 && age <= 15) {
+    if (age >= 9 && age <= 17) {
       h.run(family.parent, date); h.run(family.parent, season);
       expect(h.state.households[0]!.availability).toHaveLength(1); expect(h.state.households[0]!.seasonal).toHaveLength(1);
     } else {
@@ -52,7 +53,7 @@ describe('current 9–15 trip requests preserve the wider household and prior of
   it('rejects mixed-age seasonal selections atomically without changing an existing selection', () => {
     const h = new Harness(), family = h.family(2), [eligible, older] = family.children;
     h.run(family.parent, { type: 'seasonal.save', season: 'summer', year: 2027, childIds: [eligible], periods: ['dates_unsure'], pickupAreas: ['boca'], note: 'Keep this selection' });
-    h.run(family.parent, { type: 'child.save', childId: older, child: { name: 'Older sibling', age: 16, mediaUse: false, fishingExperience: '', ownsRod: false } });
+    h.run(family.parent, { type: 'child.save', childId: older, child: { name: 'Younger sibling', age: 8, mediaUse: false, fishingExperience: '', ownsRod: false } });
     const before = structuredClone(h.state);
     denied(() => h.run(family.parent, { type: 'seasonal.save', season: 'summer', year: 2027, childIds: [eligible, older], periods: ['before'], pickupAreas: [], note: 'Rejected update' }), 'INVALID_REQUEST');
     expect(h.state).toEqual(before);
@@ -62,9 +63,9 @@ describe('current 9–15 trip requests preserve the wider household and prior of
     const requestId = h.run(family.parent, { type: 'availability.save', childId, selection: 'all', options: [{ date: '2026-12-06', kind: 'local', pickupAreas: ['boca'] }], note: 'Prior dates' }).id!;
     h.run(family.parent, { type: 'seasonal.save', season: 'pesach', year: 2027, childIds: [childId], periods: ['during'], pickupAreas: ['boca'], note: 'Prior season' });
     const offerId = h.offer(h.departure(), family); h.sent(offerId); const prior = structuredClone(h.state.offers[0]!);
-    h.run(family.parent, { type: 'child.save', childId, child: { name: 'Updated sibling profile', age: 17, mediaUse: false, fishingExperience: '', ownsRod: true } });
+    h.run(family.parent, { type: 'child.save', childId, child: { name: 'Updated sibling profile', age: 8, mediaUse: false, fishingExperience: '', ownsRod: true } });
     const view = projectTripState(h.state, family.parent);
-    expect(view.households[0]!.children[0]!.age).toBe(17); expect(view.households[0]!.availability[0]!.note).toBe('Prior dates'); expect(view.households[0]!.seasonal[0]!.periods).toEqual(['during']);
+    expect(view.households[0]!.children[0]!.age).toBe(8); expect(view.households[0]!.availability[0]!.note).toBe('Prior dates'); expect(view.households[0]!.seasonal[0]!.periods).toEqual(['during']);
     expect(h.state.offers[0]).toEqual(prior);
     denied(() => h.run(family.parent, { type: 'availability.save', requestId, childId, selection: 'any', options: [{ date: '2026-12-13', kind: 'keys', pickupAreas: [] }], note: '' }), 'INVALID_REQUEST');
     h.run(family.parent, { type: 'availability.withdraw', requestId }); h.run(family.parent, { type: 'seasonal.withdraw', season: 'pesach', year: 2027 });
@@ -79,13 +80,23 @@ describe('current 9–15 trip requests preserve the wider household and prior of
     const h = new Harness(), family = h.family(2), [eligible, older] = family.children;
     h.run(family.parent, { type: 'seasonal.save', season: 'summer', year: 2027, childIds: family.children, periods: ['before', 'during'], possibleWeeks: ['2027-06-07'], pickupAreas: ['boca'], note: 'Original sibling request' });
     expect(h.state.households[0]!.seasonal[0]!.history).toBeUndefined();
-    h.run(family.parent, { type: 'child.save', childId: older, child: { name: 'Older sibling', age: 16, mediaUse: false, fishingExperience: '', ownsRod: false } });
+    h.run(family.parent, { type: 'child.save', childId: older, child: { name: 'Younger sibling', age: 8, mediaUse: false, fishingExperience: '', ownsRod: false } });
     h.run(family.parent, { type: 'seasonal.save', season: 'summer', year: 2027, childIds: [eligible], periods: ['dates_unsure'], pickupAreas: [], note: 'Updated eligible request' });
     const saved = projectTripState(h.state, family.parent).households[0]!.seasonal[0]!;
     expect(saved.childIds).toEqual([eligible]); expect(saved.history).toEqual([{ childIds: family.children, periods: ['before', 'during'], possibleWeeks: ['2027-06-07'], pickupAreas: ['boca'], note: 'Original sibling request', status: 'interested', replacedAt: h.now.toISOString() }]);
     expect(h.state.households[0]!.children).toHaveLength(2);
     h.run(family.parent, { type: 'seasonal.withdraw', season: 'summer', year: 2027 });
     expect(h.state.households[0]!.seasonal[0]!.history).toEqual(saved.history);
+  });
+  it('guards new offer preparation at9–17 while preserving already quoted terms and older stored profiles', () => {
+    const h = new Harness(), family = h.family(), childId = family.children[0]!, dep = h.departure(), offerId = h.offer(dep,family); h.sent(offerId);
+    const quoted = structuredClone(h.state.offers[0]!), historical = h.state.households[0]!.children[0]!;
+    historical.age = 18; // Read compatibility with a stored historical age, not a new child.save bypass.
+    denied(() => h.run(family.parent,{type:'availability.save',childId,selection:'any',options:[{date:'2026-12-13',kind:'local',pickupAreas:[]}],note:''}),'INVALID_REQUEST');
+    denied(() => h.offer(dep,family),'INVALID_REQUEST'); h.accept(offerId,family.parent);
+    expect(h.state.offers[0]!.snapshot).toEqual(quoted.snapshot); expect(projectTripState(h.state,family.parent).households[0]!.children[0]!.age).toBe(18);
+    const valid = new Harness(), eligible = valid.family(); valid.run(eligible.parent,{type:'child.save',childId:eligible.children[0],child:{name:'Older eligible child',age:17,mediaUse:false,fishingExperience:'',ownsRod:false}});
+    expect(valid.offer(valid.departure(),eligible)).toBeTruthy();
   });
 });
 

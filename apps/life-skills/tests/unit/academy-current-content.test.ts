@@ -45,7 +45,7 @@ describe('ALIGNMENT-01 current public presentation', () => {
         expect(html).toContain(body);
       }
       expect(html).toContain(t.bio);
-      expect(html).toContain('9–15');
+      expect(html).toContain('9–17');
       expect(html).toContain('name="current-fishing-faq"');
       expect(html).toContain('305-427-8909');
       for (const value of ['$150', '$100', '$300', '$250']) expect(html).toContain(value);

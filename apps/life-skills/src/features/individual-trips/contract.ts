@@ -7,14 +7,33 @@ export type TripActor = { accountId: string; role: 'owner' | 'parent'; household
 export type TripChild = { id: string; name: string; age: number; mediaUse: boolean; fishingExperience: string; ownsRod: boolean };
 /** Current request eligibility; household profiles and prior offers keep their original scope. */
 export function isCurrentTripChildEligible(child: Pick<TripChild, 'age'>): boolean {
-  return Number.isInteger(child.age) && child.age >= 9 && child.age <= 15;
+  return Number.isInteger(child.age) && child.age >= 9 && child.age <= 17;
 }
 export type TripProfile = { guardianName: string; phone: string; pickupAreas: string[]; contactConsent: boolean; marketingConsent: boolean };
+export const TRIP_WHATSAPP_CONSENT_VERSION = 'fishing-trip-whatsapp-v1' as const;
+/** A supplied international number, or the unambiguous US national form. No
+ * directory lookup, verification-provider claim or guessed missing number. */
+export function normalizeTripPhone(value: string): string | null {
+  if (!/^[+\d\s().-]+$/.test(value)) return null;
+  const compact = value.replace(/[\s().-]/g, '');
+  if (compact.startsWith('+1') && !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(compact)) return null;
+  if (/^\+[1-9]\d{7,14}$/.test(compact)) return compact;
+  if (/^[2-9]\d{2}[2-9]\d{6}$/.test(compact)) return '+1' + compact;
+  if (/^1[2-9]\d{2}[2-9]\d{6}$/.test(compact)) return '+' + compact;
+  return null;
+}
+export type TripWhatsAppConsent = { version: typeof TRIP_WHATSAPP_CONSENT_VERSION; accountId: string; phoneE164: string; confirmedAt: string };
+export type TripOwnerContact = { householdId: string; eligibleParent: boolean; phoneE164: string | null; whatsappAllowed: boolean };
 export type TripOption = { date: string; kind: TripKind; pickupAreas: string[] };
 export type TripAvailability = { id: string; childId: string; selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; createdAt: string; history: { selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; replacedAt: string }[] };
 type TripSeasonalSelection = { childIds: string[]; periods: ('before' | 'during' | 'after' | 'dates_unsure')[]; possibleWeeks: string[]; pickupAreas: string[]; note: string; status: 'interested' | 'withdrawn' };
 export type TripSeasonalInterest = TripSeasonalSelection & { id: string; season: 'summer' | 'pesach'; year: number; history?: (TripSeasonalSelection & { replacedAt: string })[] };
-export type TripHousehold = { id: string; ownerAccountId: string; revision: number; profile: TripProfile; children: TripChild[]; availability: TripAvailability[]; seasonal: TripSeasonalInterest[]; createdAt: string };
+export type TripHousehold = { id: string; ownerAccountId: string; revision: number; profile: TripProfile; children: TripChild[]; availability: TripAvailability[]; seasonal: TripSeasonalInterest[]; createdAt: string; tripWhatsAppConsent?: TripWhatsAppConsent };
+export function currentTripWhatsAppConsent(family: TripHousehold): boolean {
+  const consent = family.tripWhatsAppConsent;
+  return Boolean(family.profile.contactConsent && consent?.version === TRIP_WHATSAPP_CONSENT_VERSION && consent.accountId === family.ownerAccountId &&
+    consent.phoneE164 === normalizeTripPhone(family.profile.phone) && Number.isFinite(Date.parse(consent.confirmedAt)));
+}
 export type TripPrice = { firstMinor: number; siblingMinor: number };
 export type TripDepartureInput = {
   kind: TripKind; title: string; desiredChildLimit: number; activityChildLimit: number;
@@ -35,6 +54,7 @@ export type TripOffer = {
   status: 'pending_delivery' | 'offered' | 'accepted' | 'partially_paid' | 'confirmed' | 'reconciliation_required' | 'expired' | 'cancelled';
   invoice: { id: string; url: string; amountMinor: number; customerId:string;customerEmailBlind:string;status: 'open' | 'paid' | 'void' | 'uncollectible' | 'unknown'; allPaymentsReconciled: boolean } | null;
   paymentUnknown: boolean; expirationRequestedAt: string | null; ownerNote: string;
+  cardOrder?: { id: string; startedAt: string; emailBlind: string; sendingAt?: string; sentAt?: string };
   exceptions: { at: string; actorAccountId: string; childIds: string[]; grantCredit: boolean; note: string }[];
 };
 export type TripReceipt = { id: string; householdId: string; offerId: string; source: 'cash' | 'stripe'; paymentKey: string; amountMinor: number; unappliedMinor: number; receivedAt: string; providerEvents: string[]; resolution: 'allocated' | 'reconciliation_required'; creditResolutions?:{id:string;amountMinor:number;ownerAccountId:string;note:string;at:string}[] };
@@ -69,7 +89,7 @@ export const tripDepartureSchema = z.object({
 const option = z.object({ date, kind: z.enum(['local', 'keys']), pickupAreas: areas }).strict();
 export const tripCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('household.create'), profile: tripProfileSchema }).strict(),
-  z.object({ ...base, type: z.literal('household.update'), profile: tripProfileSchema }).strict(),
+  z.object({ ...base, type: z.literal('household.update'), profile: tripProfileSchema, tripWhatsAppOptIn: z.boolean().optional() }).strict(),
   z.object({ ...base, type: z.literal('child.save'), childId: id.optional(), child: tripChildSchema }).strict(),
   z.object({ ...base, type: z.literal('availability.save'), requestId: id.optional(), childId: id, selection: z.enum(['all', 'any']), options: z.array(option).min(1).max(30), note }).strict(),
   z.object({ ...base, type: z.literal('availability.withdraw'), requestId: id }).strict(),

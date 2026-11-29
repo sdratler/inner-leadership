@@ -13,6 +13,8 @@ import {AcademyCrmWorkspace} from "../../../../features/contact-ops/academy-crm-
 import {BnaInquiryOwnerPanel} from "../../../../features/bna-inquiry/owner-panel.tsx";
 import {Owner305ConversationPanel} from "../../../../features/conversation-305/owner-panel.tsx";
 import {LeadWorkspace} from "../../../../features/people/lead-workspace.tsx";
+import {fishingOwnerWorkspace} from '../../../../features/integration/fishing-owner-routing.ts';
+import {isCaseId} from '../../../../ui/workspace/navigation-model.ts';
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,6 +27,8 @@ export default async function Page({ params, searchParams }: {
   if (!isLocale(locale)) notFound();
   const query = await searchParams;
   const one=(key:string)=>typeof query[key]==="string"?query[key] as string:undefined;
+  const fishingOwner=await fishingOwnerWorkspace();
+  if(fishingOwner&&(one('mode')==='demo'||!isCaseId(one('personId'))&&!isCaseId(one('inquiryId'))))redirect(`/${locale}/trips/owner`);
   const returnPath = practitionerReturnPath(locale, "clients", query);
   let academy=false,accountId="";
   try {
@@ -54,9 +58,9 @@ export default async function Page({ params, searchParams }: {
     <p>{locale==="he"?"תצוגת הדגמה אינה זמינה ברשימת האקדמיה.":"Demo contacts are not available in the Academy CRM."}</p>
     <a href={`/${locale}/app/clients`}>{locale==="he"?"פתיחת רשימת האקדמיה":"Open Academy contacts"}</a>
   </main>;
-  const bnaPanel=process.env.LS_BNA_INQUIRY_ENABLED==="true"?<BnaInquiryOwnerPanel locale={locale} preferencesEnabled={process.env.LS_BNA_PREFERENCES_ENABLED==="true"} calendarEnabled={process.env.LS_BNA_OPTIONAL_CALENDAR_ENABLED==="true"&&process.env.LS_BNA_PREFERENCES_ENABLED==="true"} repliesEnabled={repliesEnabled}/>:null;
-  const conversations305=process.env.LS_305_CLASSIFICATION_ENABLED==="true"?<Owner305ConversationPanel locale={locale} linksEnabled={linksEnabled} inboundEnabled={inboundEnabled}/>:null;
+  const bnaPanel=!fishingOwner&&process.env.LS_BNA_INQUIRY_ENABLED==="true"?<BnaInquiryOwnerPanel locale={locale} preferencesEnabled={process.env.LS_BNA_PREFERENCES_ENABLED==="true"} calendarEnabled={process.env.LS_BNA_OPTIONAL_CALENDAR_ENABLED==="true"&&process.env.LS_BNA_PREFERENCES_ENABLED==="true"} repliesEnabled={repliesEnabled}/>:null;
+  const conversations305=!fishingOwner&&process.env.LS_305_CLASSIFICATION_ENABLED==="true"?<Owner305ConversationPanel locale={locale} linksEnabled={linksEnabled} inboundEnabled={inboundEnabled}/>:null;
 
   if(academy||validInquiry)return <><AcademyCrmWorkspace locale={locale} initialInquiryId={validInquiry} initialPersonId={validPerson}/>{bnaPanel}{conversations305}</>;
-  return <><ProviderIndexEntryLink locale={locale} /><ClientsRoster locale={locale} section={one("section")} prospectFilter={one("filter")} focusLeadId={one("leadId")} personId={one("personId")} mode={one("mode")} page={one("page")} search={one("search")} stage={one("stage")} language={one("language")} due={one("due")} />{bnaPanel}{conversations305}</>;
+  return <><ProviderIndexEntryLink locale={locale} /><ClientsRoster locale={locale} allowDemo={!fishingOwner} section={one("section")} prospectFilter={one("filter")} focusLeadId={one("leadId")} personId={one("personId")} mode={one("mode")} page={one("page")} search={one("search")} stage={one("stage")} language={one("language")} due={one("due")} />{bnaPanel}{conversations305}</>;
 }

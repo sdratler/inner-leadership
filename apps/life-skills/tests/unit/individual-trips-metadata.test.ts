@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { IndividualTripLanding } from '../../src/features/individual-trips/landing.tsx';
-import { individualTripLandingMetadata, tripLandingUrls, TRIP_LOCKED_LOGO, type TripLandingMetadataInput } from '../../src/features/individual-trips/metadata.ts';
+import { individualTripLandingMetadata, tripLandingUrls, tripLandingCopy, fishingHomeMetadata, TRIP_LOCKED_LOGO, type TripLandingMetadataInput } from '../../src/features/individual-trips/metadata.ts';
 
 // Synthetic URL/alt fixture only. No file retrieval, artwork approval or actual
 // owner photograph is asserted by these pure metadata and markup tests.
@@ -11,6 +11,21 @@ const photo = { src: origin + '/groups/academy/photos/synthetic-recent-bass-fixt
 const input = (locale: 'en' | 'he' = 'en'): TripLandingMetadataInput => ({ locale, publicUrl: origin + (locale === 'he' ? '/he/fishing-academy/trips' : '/fishing-academy/trips'), photo: { ...photo },signupOpen:true });
 
 describe('current-trip photo-led public metadata', () => {
+  it.each(['en','he'] as const)('uses current ages9–17 for %s native/gateway metadata and both signup/contact WhatsApp invitations',locale=>{
+    for(const signupOpen of [true,false]){
+      const metadata=individualTripLandingMetadata({...input(locale),signupOpen});
+      const copy=tripLandingCopy(locale,signupOpen);
+      for(const value of [metadata.description,copy.invitation])expect(value).toContain('9–17');
+      expect(JSON.stringify({metadata,copy})).not.toContain('9–15');
+      const markup=renderToStaticMarkup(createElement(IndividualTripLanding,{...input(locale),signupOpen}));
+      expect(markup).toContain('9–17');expect(markup).toContain(encodeURIComponent(copy.invitation));
+    }
+    for(const mode of ['legacy','bna'] as const){
+      const metadata=fishingHomeMetadata(locale,mode);
+      expect(metadata.description).toContain('9–17');expect(metadata.openGraph.title).toContain('9–17');
+      expect(metadata.alternates.canonical).toContain(mode==='bna'?'bneineviimacademy.org/':'life-skills.bneineviimacademy.org/');
+    }
+  });
   it.each(['en', 'he'] as const)('uses the supplied photo as the %s preview and keeps the locked logo exclusively as favicon', locale => {
     const value = input(locale), metadata = individualTripLandingMetadata(value), logo = origin + TRIP_LOCKED_LOGO;
     expect(metadata).toMatchObject({ alternates: { canonical: value.publicUrl }, openGraph: { type: 'website', url: value.publicUrl, images: [{ url: photo.src, type: 'image/jpeg', width: photo.width, height: photo.height, alt: photo.alt }] }, twitter: { card: 'summary_large_image', images: [{ url: photo.src, alt: photo.alt }] }, icons: { icon: [{ url: logo, type: 'image/png' }], apple: [{ url: logo }] } });

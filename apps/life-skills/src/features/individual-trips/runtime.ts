@@ -5,6 +5,8 @@ import { IndividualTripStore } from './store.ts';
 import { IndividualTripRegistrationService } from './registration-service.ts';
 import { IndividualTripsHttp } from './http.ts';
 import { IndividualTripOwnerActions } from './owner-actions.ts';
+import { TripPurchases } from './purchases.ts';
+import { TripPurchaseWebhook } from './purchase-webhook.ts';
 import { IndividualTripOwnerChat } from './owner-chat.ts';
 import type { Actor } from '../identity/types.ts';
 import { tripProviderConfiguration } from './provider-config.ts';
@@ -20,11 +22,14 @@ export async function individualTripsRuntime(){
  // existing credential references validate against the original native driver.
  const {registrationAdmission,operationalAdmission}=providers;
  const ownerActions=new IndividualTripOwnerActions(trips,providers.invoiceProvider);
+ const purchase=providers.purchase;
  const chat=process.env.LS_INDIVIDUAL_TRIPS_CHAT_ENABLED==='true'?new IndividualTripOwnerChat(trips):null;
  const siteConfig=tripSiteConfig(process.env,trips);
  const siteChat=siteConfig?new IndividualTripSiteChat(trips,chat??new IndividualTripOwnerChat(trips),siteConfig,identity.services.limits):null;
  const http=new IndividualTripsHttp({config:identity.config,trips,registration:new IndividualTripRegistrationService(identity.store,identity.config,identity.clock),
   sessions:identity.services.sessions,auth:identity.services.auth,limits:identity.services.limits,
-  capabilities:{stripeLookup:providers.invoiceProvider!==null,mailAdmission:operationalAdmission!==null,ownerChat:chat!==null,siteChat:siteChat!==null},ownerAction:(actor,input)=>ownerActions.execute(actor,input),...(chat?{chat}:{}),...(siteChat?{siteChat}:{})});
+  capabilities:{stripeLookup:providers.invoiceProvider!==null,cardPurchase:Boolean(purchase),mailAdmission:operationalAdmission!==null,ownerChat:chat!==null,siteChat:siteChat!==null},ownerAction:(actor,input)=>ownerActions.execute(actor,input),
+  ...(purchase?{purchases:new TripPurchases(trips,purchase.issuer,purchase.provider),purchaseWebhook:new TripPurchaseWebhook(trips,purchase.provider,purchase.webhookSecret,purchase.accountId,true)}:{}),
+  ...(chat?{chat}:{}),...(siteChat?{siteChat}:{})});
  return{identity,config,trips,http,registrationAdmission,operationalAdmission,chat,siteChat,committed,providerAvailability:providers.availability};
 }

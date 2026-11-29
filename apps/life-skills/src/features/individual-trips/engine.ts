@@ -1,5 +1,5 @@
 import { AppError } from '../../lib/errors.ts';
-import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes, isCurrentTripChildEligible } from './contract.ts';
+import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes, isCurrentTripChildEligible, normalizeTripPhone, currentTripWhatsAppConsent, TRIP_WHATSAPP_CONSENT_VERSION } from './contract.ts';
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
@@ -32,7 +32,7 @@ function offerFor(state: TripState, actor: TripActor, id: string): TripOffer {
 }
 function offerAllocations(state: TripState, offer: TripOffer, child?: TripQuoteChild): TripAllocation[] { return state.allocations.filter(row => row.offerId === offer.id && (!child || row.childId === child.childId)); }
 function paidMinor(state: TripState, offer: TripOffer, child?: TripQuoteChild): number { return sum(offerAllocations(state, offer, child).map(row => row.amountMinor)); }
-function dueMinor(state: TripState, offer: TripOffer): number { return sum(offer.children.filter(activeChild).map(child => Math.max(0, child.amountMinor - paidMinor(state, offer, child)))); }
+export function dueMinor(state: TripState, offer: TripOffer): number { return sum(offer.children.filter(activeChild).map(child => Math.max(0, child.amountMinor - paidMinor(state, offer, child)))); }
 export function householdCreditMinor(state: TripState, householdId: string): number { return sum(state.creditLedger.filter(row => row.householdId === householdId).map(row => row.amountMinor)); }
 function nonpayingIds(item: TripDeparture): string[] { return [...(item.sonAttending ? ['organizer-son'] : []), ...item.otherNonpayingChildren.map(row => row.id)]; }
 
@@ -101,7 +101,7 @@ function offerable(state: TripState, item: TripDeparture, now: Date): void {
   ensure(ms(item.departureAt) > now.getTime() && item.operationalReady && item.pickupHub.permissionConfirmed && item.transport.verified && item.transport.driverAdults >= 1);
   ensure(departureCapacity(state, item).minimumFeasible);
 }
-function blockedPaymentRoute(offer: TripOffer): boolean { return offer.paymentUnknown || offer.invoice !== null && (!['paid', 'void'].includes(offer.invoice.status) || !offer.invoice.allPaymentsReconciled); }
+function blockedPaymentRoute(offer: TripOffer): boolean { return offer.paymentUnknown || Boolean(offer.cardOrder && !offer.invoice) || offer.invoice !== null && (!['paid', 'void'].includes(offer.invoice.status) || !offer.invoice.allPaymentsReconciled); }
 function refreshOffer(state: TripState, offer: TripOffer): void {
   for (const child of offer.children) {
     if (child.status === 'cancelled' || child.cancellationReceivedAt || child.status === 'reconciliation_required') continue;
@@ -175,6 +175,30 @@ function recordReceipt(state: TripState, offer: TripOffer, input: { source: 'cas
   return { receiptId: id, replayed: false };
 }
 
+/** Apply Stripe observations under the existing workspace lock, using the same
+ * receipt keys and per-child allocation rules as owner reconciliation. */
+export function settleCardPayments(state: TripState, offer: TripOffer, payments: { id: string; amountMinor: number; receivedAt: string }[],
+  status: 'open' | 'paid' | 'void' | 'uncollectible', context: TripCommandContext): boolean {
+  const invoice = offer.invoice;
+  if (!invoice) throw new AppError('CONFLICT');
+  let changed = false;
+  for (const payment of payments) {
+    const result = recordReceipt(state, offer, { source: 'stripe', paymentKey: 'stripe:stripe:' + payment.id,
+      providerEventId: 'lookup:' + payment.id, amountMinor: payment.amountMinor, receivedAt: payment.receivedAt }, context);
+    if (!result.replayed) changed = true;
+  }
+  if (status !== 'open' && (!invoice.allPaymentsReconciled || invoice.status !== status)) {
+    if (invoice.allPaymentsReconciled && invoice.status === 'paid') throw new AppError('CONFLICT');
+    if (status === 'paid') ensure(payments.reduce((total, payment) => total + payment.amountMinor, 0) === invoice.amountMinor);
+    invoice.status = status;
+    invoice.allPaymentsReconciled = true;
+    finalizePending(state, offer, context);
+    refreshOffer(state, offer);
+    changed = true;
+  }
+  return changed;
+}
+
 /** Native caller locks/rechecks workspace, actor/session/membership and operation
  * replay first. This pure reducer adds domain revisions and atomic failure. */
 export function applyTripCommand(initial: TripState, actor: TripActor, input: TripCommand, context: TripCommandContext): { state: TripState; reply: TripReply } {
@@ -195,7 +219,14 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     ensure(actor.role === 'parent', 'FORBIDDEN'); ensure(!state.households.some(row => row.ownerAccountId === actor.accountId)); ensure(command.profile.contactConsent, 'INVALID_REQUEST');
     ensure(actor.householdId === undefined); const id = nextId(); ensure(!state.households.some(row => row.id === id));
     state.households.push({ id, ownerAccountId: actor.accountId, revision: 0, profile: command.profile, children: [], availability: [], seasonal: [], createdAt: now }); touched.add(id); reply = { id, householdId: id, status: 'saved' };
-  } else if (command.type === 'household.update') { parent!.profile = command.profile; touched.add(parent!.id); reply.householdId = parent!.id;
+  } else if (command.type === 'household.update') {
+    parent!.profile = command.profile;
+    if (command.tripWhatsAppOptIn === true) {
+      const phoneE164 = normalizeTripPhone(command.profile.phone);
+      ensure(command.profile.contactConsent && phoneE164, 'INVALID_REQUEST');
+      parent!.tripWhatsAppConsent = { version: TRIP_WHATSAPP_CONSENT_VERSION, accountId: actor.accountId, phoneE164: phoneE164!, confirmedAt: now };
+    } else if (command.tripWhatsAppOptIn === false || !currentTripWhatsAppConsent(parent!)) delete parent!.tripWhatsAppConsent;
+    touched.add(parent!.id); reply.householdId = parent!.id;
   } else if (command.type === 'child.save') {
     const family = parent ?? fail('FORBIDDEN');
     const existing = command.childId ? family.children.find(row => row.id === command.childId) ?? fail('NOT_FOUND') : undefined;
@@ -255,6 +286,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
   } else if (command.type === 'offer.prepare') {
     const item = departure(state, command.departureId), family = household(state, command.householdId); offerable(state, item, context.now);
     const children = command.childIds.map(id => family.children.find(row => row.id === id) ?? fail('NOT_FOUND'));
+    ensure(children.every(isCurrentTripChildEligible), 'INVALID_REQUEST');
     ensure(children.every(child => !nonpayingIds(item).includes(child.id)));
     ensure(new Set(command.requestBindings.map(row => row.childId)).size === command.requestBindings.length && command.requestBindings.every(binding => children.some(child => child.id === binding.childId)), 'INVALID_REQUEST');
     const requestGroups = new Map(children.map(child => {
@@ -298,7 +330,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const ledgerId = nextId(), before = state.allocations.length; ensure(addAllocation(state, offer, command.amountMinor, 'credit', ledgerId, ctx) === 0);
     state.creditLedger.push({ id: ledgerId, householdId: offer.householdId, amountMinor: -command.amountMinor, kind: 'credit_spent', offerId: offer.id, childId: null, allocationIds: state.allocations.slice(before).map(row => row.id), at: now }); refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status, creditMinor: householdCreditMinor(state, offer.householdId) };
   } else if (command.type === 'invoice.attach') {
-    const offer = targetOffer(); ensure(!offer.invoice && offer.acceptedAt && offer.deliveryState === 'sent' && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline) && !offer.expirationRequestedAt);
+    const offer = targetOffer(); ensure(!offer.cardOrder && !offer.invoice && offer.acceptedAt && offer.deliveryState === 'sent' && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline) && !offer.expirationRequestedAt);
     const url = new URL(command.url); ensure(url.protocol === 'https:' && url.hostname === 'invoice.stripe.com' && !url.username && !url.password && !url.hash && !url.port, 'INVALID_REQUEST');
     ensure(command.amountMinor === dueMinor(state, offer) && !state.offers.some(row => row.invoice?.id === command.invoiceId));
     offer.invoice = { id: command.invoiceId, url: command.url, amountMinor: command.amountMinor, customerId:command.customerId,customerEmailBlind:command.customerEmailBlind,status: 'open', allPaymentsReconciled: false }; reply = { offerId: offer.id, status: offer.status };
@@ -310,7 +342,9 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const offer = targetOffer(); ensure(offer.invoice?.id === command.invoiceId, 'NOT_FOUND');
     const result = recordReceipt(state, offer, { source: 'stripe', paymentKey: `stripe:${command.paymentKey}`, providerEventId: command.providerEventId, amountMinor: command.amountMinor, receivedAt: command.receivedAt }, ctx); reply = { ...result, offerId: offer.id, status: offer.status };
   } else if (command.type === 'cash.record_received') {
-    const offer = targetOffer(); const result = recordReceipt(state, offer, { source: 'cash', paymentKey: `cash:${command.receiptReference}`, amountMinor: command.amountMinor, receivedAt: now }, ctx); reply = { ...result, offerId: offer.id, status: offer.status };
+    const offer = targetOffer();
+    ensure(!offer.cardOrder || Boolean(offer.invoice?.allPaymentsReconciled));
+    const result = recordReceipt(state, offer, { source: 'cash', paymentKey: `cash:${command.receiptReference}`, amountMinor: command.amountMinor, receivedAt: now }, ctx); reply = { ...result, offerId: offer.id, status: offer.status };
   } else if (command.type === 'payment.link_cash_out_of_band') {
     const offer = targetOffer(); ensure(offer.invoice?.id === command.invoiceId, 'NOT_FOUND');
     const receipt = state.receipts.find(row => row.id === command.cashReceiptId && row.offerId === offer.id && row.source === 'cash') ?? fail('NOT_FOUND');

@@ -5,9 +5,7 @@ import type { TripCommand } from './contract.ts';
 import type { IndividualTripStore } from './store.ts';
 import type { OwnerTripAction } from './http.ts';
 import { verifyInvoiceBinding,type TripInvoiceProvider } from './invoice-provider.ts';
-import { one } from '../identity/store.ts';
-import { freshActor,lockWorkspace } from '../identity/data.ts';
-import { blindEmail,unseal } from '../identity/crypto.ts';
+import { blindEmail } from '../identity/crypto.ts';
 
 /** Browser owner attestation is accepted for manual delivery and actual cash.
  * Provider-derived money/status is accepted only from this read-only port. */
@@ -20,19 +18,16 @@ export class IndividualTripOwnerActions {
   if(!this.provider)throw new AppError('UNAVAILABLE');
   if(state.revision!==input.expectedRevision)throw new AppError('CONFLICT');
   const offer=state.offers.find(o=>o.id===input.offerId);if(!offer)throw new AppError('NOT_FOUND');
+  const family=state.households.find(h=>h.id===offer.householdId);if(!family)throw new AppError('NOT_FOUND');
   const invoiceId=input.action==='attach_invoice'?input.invoiceId:offer.invoice?.id;if(!invoiceId)throw new AppError('INVALID_REQUEST');
   const invoice=await this.provider.lookup(invoiceId);
   verifyInvoiceBinding(invoice,offer,this.trips.config.workspaceId);
   if(input.action==='attach_invoice'){
-   const customerEmail=await this.trips.database.transaction(async tx=>{
-   await lockWorkspace(tx,this.trips.identity.workspaceId);await freshActor(tx,actor,this.trips.clock.now());
-   const household=state.households.find(h=>h.id===offer.householdId);if(!household)throw new AppError('NOT_FOUND');
-   const parent=await one<{email:string}>(tx,`SELECT a.email_ciphertext AS email FROM ls_identity.accounts a JOIN ls_individual_trips.memberships m ON m.workspace_id=a.workspace_id AND m.account_id=a.id WHERE a.workspace_id=$1 AND a.id=$2 AND a.role='parent' AND a.state='active' AND a.email_verified_at IS NOT NULL AND m.household_id=$3 AND m.state='active'`,[actor.workspaceId,household.ownerAccountId,household.id]);
-   if(!parent)throw new AppError('NOT_FOUND');return unseal(parent.email,`email:${actor.workspaceId}:${household.ownerAccountId}`,this.trips.identity.keyring);
-   });
-   if(invoice.customer_email.trim().toLowerCase()!==customerEmail.trim().toLowerCase())throw new AppError('FORBIDDEN');
    if(invoice.status!=='open'||invoice.amount_paid!==0||!invoice.hosted_invoice_url)throw new AppError('CONFLICT');
-   return this.trips.execute(actor,{type:'invoice.attach',operationId:input.operationId,expectedRevision:input.expectedRevision,offerId:offer.id,invoiceId:invoice.id,url:invoice.hosted_invoice_url,amountMinor:invoice.amount_due,customerId:invoice.customer,customerEmailBlind:blindEmail(invoice.customer_email,this.trips.identity.lookupKey)});
+   return this.trips.executeGuarded(actor,{type:'invoice.attach',operationId:input.operationId,expectedRevision:input.expectedRevision,offerId:offer.id,invoiceId:invoice.id,url:invoice.hosted_invoice_url,amountMinor:invoice.amount_due,customerId:invoice.customer,customerEmailBlind:blindEmail(invoice.customer_email,this.trips.identity.lookupKey)},async tx=>{
+    const email=await this.trips.verifiedInvoiceEmail(tx,family);
+    if(invoice.customer_email.trim().toLowerCase()!==email.trim().toLowerCase())throw new AppError('FORBIDDEN');
+   });
   }
   // Reconciliation stays bound to the finalized invoice, including after a
   // legitimate native account-email change. It grants no new household access.

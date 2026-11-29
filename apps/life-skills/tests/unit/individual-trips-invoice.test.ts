@@ -21,6 +21,15 @@ it('uses only fixed Stripe GET endpoints with account/mode pins and a complete, 
  await expect(lookup.lookup('in_synthetic')).rejects.toMatchObject({code:'UNAVAILABLE'});
  await expect(lookup.lookup('https://untrusted.invalid')).rejects.toMatchObject({code:'INVALID_REQUEST'});
 });
+it('accepts a rotating signed Stripe link while refusing financial drift or an external link', async () => {
+ const before=invoice(),safe={...before,hosted_invoice_url:'https://invoice.stripe.com/i/rotated'};
+ for (const [after,allowed] of [[safe,true],[{...safe,total:100},false],[{...safe,hosted_invoice_url:'https://outside.invalid/invoice'},false]] as const) {
+  const replies:unknown[]=[{id:'acct_fixture',object:'account'},before,{object:'list',has_more:false,data:[]},after];
+  const port=new StripeTripInvoiceLookup({accountId:'acct_fixture',livemode:false,restrictedKey:'rk_test_SYNTHETIC'},async()=>Response.json(replies.shift()));
+  if(allowed)expect((await port.lookup(before.id)).hosted_invoice_url).toBe(safe.hosted_invoice_url);
+  else await expect(port.lookup(before.id)).rejects.toThrow();
+ }
+});
 it('attaches verified hosted invoices, imports partial stable payment IDs once and links outside cash without double-counting',async()=>{
  const {trips,parent,owner}=f;
  async function parentCommand(command:Record<string,unknown>,enroll=false){let revision=0;if(!enroll)revision=(await trips.read(parent.actor)).revision;return trips.execute(parent.actor,{operationId:randomUUID(),expectedRevision:revision,...command},enroll);}

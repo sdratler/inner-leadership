@@ -112,7 +112,7 @@ export function AcademyPastTrips({ locale, mainDomain = false }: { locale: Local
     >
       <div className={styles.sectionHeading}>
         <h2 id="current-past-title">{t.past}</h2>
-        <p className={styles.audience}>{t.audience} <bdi dir="ltr">9–15</bdi></p>
+        <p className={styles.audience}>{t.audience} <bdi dir="ltr">9–17</bdi></p>
       </div>
       <div className={styles.galleryTitle} aria-live={advancing ? 'off' : 'polite'}>
         <h3>{current.type === 'video' ? t.canal : t.seminar}</h3>

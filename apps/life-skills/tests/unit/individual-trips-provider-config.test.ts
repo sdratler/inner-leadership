@@ -11,7 +11,7 @@ import type { IdentityStore } from '../../src/features/identity/store.ts';
 import { deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION } from '../../src/features/individual-trips/operational-mail.ts';
 import { IndividualTripRegistrationService, INDIVIDUAL_TRIP_REGISTRATION_VERSION } from '../../src/features/individual-trips/registration-service.ts';
 import { deliverRegistrationMail } from '../../src/features/individual-trips/registration-mail.ts';
-import { tripProviderConfiguration, TRIP_INVOICE_LOOKUP_PURPOSE, TRIP_PROVIDER_ENV } from '../../src/features/individual-trips/provider-config.ts';
+import { tripProviderConfiguration, TRIP_INVOICE_LOOKUP_PURPOSE, TRIP_PURCHASE_PURPOSE, TRIP_PROVIDER_ENV } from '../../src/features/individual-trips/provider-config.ts';
 import { individualTripsRuntime } from '../../src/features/individual-trips/runtime.ts';
 import { initialTripState } from '../../src/features/individual-trips/engine.ts';
 import { tripDatabase } from '../fixtures/individual-trips-database.ts';
@@ -150,6 +150,25 @@ describe('independent purpose-specific Fishing release configuration', () => {
   }, 25000);
 });
 
+it('requires a separate matching merchant, live restricted purchase key and signed notification secret to enable card purchases', () => {
+  const env = environment(), webhook = 'whsec_' + '1'.repeat(24);
+  const admission = { ...common(), provider: 'stripe', purpose: TRIP_PURCHASE_PURPOSE, accountId:'acct_SYNTHETIC', livemode:true,
+    restrictedKeyEnv:'LS_INDIVIDUAL_TRIPS_STRIPE_PURCHASE_KEY', webhookSecretEnv:'LS_INDIVIDUAL_TRIPS_PURCHASE_WEBHOOK_SECRET', webhookSecretSha256:sha(webhook) };
+  env.LS_INDIVIDUAL_TRIPS_PURCHASE_ADMISSION_JSON = JSON.stringify(admission);
+  env.LS_INDIVIDUAL_TRIPS_STRIPE_PURCHASE_KEY = 'rk_live_SYNTHETIC';
+  env.LS_INDIVIDUAL_TRIPS_PURCHASE_WEBHOOK_SECRET = webhook;
+  expect(tripProviderConfiguration(identity,tripConfig,env,network).purchase).toBeUndefined();
+  env.LS_INDIVIDUAL_TRIPS_PURCHASE_ENABLED='true';
+  const configured=tripProviderConfiguration(identity,tripConfig,env,network);
+  expect(configured.purchase?.accountId).toBe(admission.accountId);
+  for(const change of [{LS_INDIVIDUAL_TRIPS_STRIPE_PURCHASE_KEY:'rk_test_SYNTHETIC'}, {LS_INDIVIDUAL_TRIPS_STRIPE_PURCHASE_KEY:'sk_live_SYNTHETIC'},
+    {LS_INDIVIDUAL_TRIPS_PURCHASE_WEBHOOK_SECRET:'whsec_other'}, {LS_INDIVIDUAL_TRIPS_PURCHASE_ADMISSION_JSON:JSON.stringify({...admission,accountId:'acct_other'})},
+    {LS_DATABASE_CA:'changed'}]) expect(tripProviderConfiguration(identity,tripConfig,{...env,...change},network).purchase).toBeUndefined();
+  env.LS_INDIVIDUAL_TRIPS_PURCHASE_ENABLED='false';
+  expect(()=>configured.purchase!.provider.lookup('in_fixture')).toThrow();
+  expect(network).not.toHaveBeenCalled();
+});
+
 it('production runtime mounts configured capabilities independently and retains the original identity services', async () => {
   const env = environment(); env.LS_INDIVIDUAL_TRIPS_OPERATIONAL_EMAIL_ADMISSION_JSON = '{}';
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
@@ -159,7 +178,7 @@ it('production runtime mounts configured capabilities independently and retains 
   const runtime = await individualTripsRuntime();
   expect(runtime.identity.services).toBe(original.services); expect(runtime.identity.config).toBe(config); expect(runtime.identity.store).not.toBe(store);
   expect(runtime.registrationAdmission).not.toBeNull(); expect(runtime.operationalAdmission).toBeNull();
-  vi.spyOn(runtime.trips, 'read').mockResolvedValue(initialTripState());
+  vi.spyOn(runtime.trips, 'ownerWorkspace').mockResolvedValue({state: initialTripState(), contacts: []});
   const response = await runtime.http.handle(new Request(origin + '/api/individual-trips', { headers: { Cookie: '__Host-ls-session=' + opaqueToken() } }));
   expect(response.status).toBe(200);
   expect((await response.json()).data.capabilities).toMatchObject({ stripeLookup: true, mailAdmission: false });

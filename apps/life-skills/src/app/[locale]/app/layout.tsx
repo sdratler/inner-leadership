@@ -8,6 +8,7 @@ import { loginHref, loginReturnDestination } from "@/features/identity/login-ret
 import { CoreNavigation } from "@/ui/workspace/core-navigation.tsx";
 import { PwaRegistration } from "@/features/pwa/registration.tsx";
 import { groupInterestCandidateEnabled } from "@/features/group-interest/candidate.ts";
+import {fishingOwnerWorkspace,fishingOwnerEntryDestination} from '@/features/integration/fishing-owner-routing.ts';
 import "@/ui/workspace/workspace.css";
 import "@/ui/workspace/w4-v2.css";
 
@@ -26,5 +27,9 @@ export default async function PractitionerLayout({ children, params }: { childre
     // A database/identity outage is not a sign-out and must not appear as one.
     throw error;
   }
-  return <><link rel="manifest" href={`/${locale}/pwa/practitioner/manifest.webmanifest`}/><meta name="theme-color" content="#245159"/><PwaRegistration/><CoreNavigation locale={locale} role="practitioner" groupInterestEnabled={groupInterestCandidateEnabled()}>{children}</CoreNavigation></>;
+  const fishingOwner=await fishingOwnerWorkspace();
+  const requested=(await headers()).get('x-ls-practitioner-return');
+  const destination=fishingOwner&&requested?fishingOwnerEntryDestination(locale,requested):null;
+  if(destination)redirect(destination);
+  return <><link rel="manifest" href={`/${locale}/pwa/practitioner/manifest.webmanifest`}/><meta name="theme-color" content="#245159"/><PwaRegistration/><CoreNavigation locale={locale} role="practitioner" fishingOwner={fishingOwner} groupInterestEnabled={groupInterestCandidateEnabled()}>{children}</CoreNavigation></>;
 }

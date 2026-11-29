@@ -41,7 +41,7 @@ async function activated(saved: ReturnType<typeof input>) {
 
 beforeAll(async () => {
   vi.stubGlobal('fetch', network); f = await tripDatabase();
-  expect(await readFile(new URL('../../migrations/0154_ls_individual_fishing_intakes.sql', import.meta.url), 'utf8')).toBe(await readFile(new URL('../../src/features/individual-trips/intake-schema.sql', import.meta.url), 'utf8'));
+  expect((await readFile(new URL('../../migrations/0154_ls_individual_fishing_intakes.sql', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')).toBe((await readFile(new URL('../../src/features/individual-trips/intake-schema.sql', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'));
 }, 25000);
 beforeEach(async () => {
   await f.db.exec('TRUNCATE ls_identity.workspaces CASCADE');
@@ -70,7 +70,7 @@ describe('encrypted form-first intake and explicit native claim', () => {
     if (kind === 'duplicate') saved.intake.availability[0]!.options.push({ ...saved.intake.availability[0]!.options[0]! });
     if (kind === 'reference') saved.intake.availability[0]!.childClientId = randomUUID();
     if (kind === 'young') saved.intake.children[0]!.age = 8;
-    if (kind === 'older') saved.intake.children[0]!.age = 16;
+    if (kind === 'older') saved.intake.children[0]!.age = 18;
     await expect(registration().register(saved, randomUUID())).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     expect(await count('ls_identity.accounts')).toBe(1); expect(await count('ls_identity.auth_mail_outbox')).toBe(0); expect(await count('ls_individual_trips.registration_receipts')).toBe(0);
   });
@@ -186,7 +186,7 @@ describe('encrypted form-first intake and explicit native claim', () => {
     await registration().register(saved, randomUUID());
     await expect(trips().claimIntake(parent.actor, { ...claim(saved), childMapping: {} })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     const created = await trips().execute(parent.actor, { type: 'household.create', operationId: randomUUID(), expectedRevision: 0, profile: profile() }, true);
-    const older = await trips().execute(parent.actor, { type: 'child.save', operationId: randomUUID(), expectedRevision: created.revision, child: { name: 'Older native child', age: 16, mediaUse: false, fishingExperience: '', ownsRod: false } });
+    const older = await trips().execute(parent.actor, { type: 'child.save', operationId: randomUUID(), expectedRevision: created.revision, child: { name: 'Ineligible native child', age: 8, mediaUse: false, fishingExperience: '', ownsRod: false } });
     const before = await trips().read(parent.actor);
     await expect(trips().claimIntake(parent.actor, { ...claim(saved, older.revision), childMapping: Object.fromEntries(saved.intake.children.map(row => [row.clientId, older.id!])) })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     await expect(trips().claimIntake(parent.actor, { ...claim(saved, older.revision), childMapping: { [saved.intake.children[0]!.clientId]: older.id!, [saved.intake.children[1]!.clientId]: null } })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });

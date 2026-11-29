@@ -44,7 +44,7 @@ export function TripIntakeForm({t,locale,disabled,onError,onSubmit}:FormProps & 
         <Field label={t('Preferred pickup areas (optional)','אזורי איסוף מועדפים (רשות)')} hint={t('For more than one area, separate the names with commas.','אפשר להזין כמה אזורים ולהפריד ביניהם בפסיקים.')}><input name="pickupAreas" maxLength={500}/></Field>
       </div>
       <div className={styles.intakeHeading}><h2>{t('Children and possible dates','ילדים ותאריכים אפשריים')}</h2>
-        <p>{t('Sunday fishing trips are for boys ages ','טיולי הדיג בימי ראשון מיועדים לבנים בגילי ')}<bdi dir="ltr">9–15</bdi>{t('. You can also add siblings to your family profile.','. אפשר להוסיף גם אחים לפרופיל המשפחה.')}</p></div>
+        <p>{t('Sunday fishing trips are for boys ages ','טיולי הדיג בימי ראשון מיועדים לבנים בגילי ')}<bdi dir="ltr">9–17</bdi>{t('. You can also add siblings to your family profile.','. אפשר להוסיף גם אחים לפרופיל המשפחה.')}</p></div>
       {children.map((child,index)=><fieldset key={child.id} className={styles.intakeChild}>
         <legend>{t('Child','ילד')} {index+1}</legend>
         <ChildFields t={t} prefix={child.id+'-'} onAgeChange={age=>updateChild(child.id,row=>({...row,age}))}/>

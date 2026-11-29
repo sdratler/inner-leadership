@@ -10,12 +10,15 @@ import { INDIVIDUAL_TRIP_REGISTRATION_VERSION } from './registration-service.ts'
 import type { RegistrationMailAdmission } from './registration-mail.ts';
 import { TRIP_OPERATIONAL_MAIL_VERSION, type TripOperationalMailAdmission } from './operational-mail.ts';
 import { StripeTripInvoiceLookup, type TripInvoiceProvider } from './invoice-provider.ts';
+import { StripeTripInvoiceIssuer, type TripInvoiceIssuer } from './invoice-issuer.ts';
 
 export const TRIP_INVOICE_LOOKUP_PURPOSE = 'fishing-trip-invoice-lookup-v1';
+export const TRIP_PURCHASE_PURPOSE = 'fishing-trip-purchase-v1';
 export const TRIP_PROVIDER_ENV = Object.freeze({
   registration: { enabled: 'LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ENABLED', admission: 'LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ADMISSION_JSON' },
   operational: { enabled: 'LS_INDIVIDUAL_TRIPS_OPERATIONAL_EMAIL_ENABLED', admission: 'LS_INDIVIDUAL_TRIPS_OPERATIONAL_EMAIL_ADMISSION_JSON' },
   invoice: { enabled: 'LS_INDIVIDUAL_TRIPS_INVOICE_LOOKUP_ENABLED', admission: 'LS_INDIVIDUAL_TRIPS_INVOICE_LOOKUP_ADMISSION_JSON' },
+  purchase: { enabled: 'LS_INDIVIDUAL_TRIPS_PURCHASE_ENABLED', admission: 'LS_INDIVIDUAL_TRIPS_PURCHASE_ADMISSION_JSON' },
 });
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -29,6 +32,9 @@ export const tripOperationalAdmissionSchema = z.strictObject({ ...mail, purpose:
 export const tripInvoiceAdmissionSchema = z.strictObject({ ...common, purpose: z.literal(TRIP_INVOICE_LOOKUP_PURPOSE), provider: z.literal('stripe'),
   accountId: z.string().regex(/^acct_[A-Za-z0-9]+$/), livemode: z.literal(true), restrictedKeyEnv: z.literal('LS_INDIVIDUAL_TRIPS_STRIPE_RESTRICTED_KEY') });
 type Common = z.infer<z.ZodObject<typeof common>>;
+export const tripPurchaseAdmissionSchema = z.strictObject({ ...common, purpose: z.literal(TRIP_PURCHASE_PURPOSE), provider: z.literal('stripe'),
+  accountId: z.string().regex(/^acct_[A-Za-z0-9]+$/), livemode: z.literal(true), restrictedKeyEnv: z.literal('LS_INDIVIDUAL_TRIPS_STRIPE_PURCHASE_KEY'),
+  webhookSecretEnv: z.literal('LS_INDIVIDUAL_TRIPS_PURCHASE_WEBHOOK_SECRET'), webhookSecretSha256: sha256 });
 type Env = Readonly<Record<string, string | undefined>>;
 type Identity = { config: IdentityConfig; store: IdentityStore };
 type Availability = 'disabled' | 'unavailable' | 'configured';
@@ -37,6 +43,7 @@ export interface TripProviderConfiguration {
   registrationAdmission: RegistrationMailAdmission | null;
   operationalAdmission: TripOperationalMailAdmission | null;
   invoiceProvider: TripInvoiceProvider | null;
+  purchase?: { issuer: TripInvoiceIssuer; provider: TripInvoiceProvider; accountId: string; webhookSecret: string };
   availability: { registration: Availability; operational: Availability; invoice: Availability };
 }
 
@@ -104,6 +111,27 @@ export function tripProviderConfiguration(identity: Identity, config: TripRuntim
       result.effectStore ??= store;
       result.availability.invoice = 'configured';
     } catch { /* No test/full-key fallback; mail remains independently usable. */ }
+  }
+  const purchase = TRIP_PROVIDER_ENV.purchase;
+  if (env[purchase.enabled] === 'true') {
+    try {
+      const admission = env[purchase.admission], pin = tripPurchaseAdmissionSchema.parse(JSON.parse(admission ?? ''));
+      const key = env[pin.restrictedKeyEnv] ?? '', secret = env[pin.webhookSecretEnv] ?? '';
+      if (!/^rk_live_[A-Za-z0-9]+$/.test(key) || !/^whsec_[A-Za-z0-9]{16,}$/.test(secret) || hash(secret) !== pin.webhookSecretSha256) throw new AppError('UNAVAILABLE');
+      if (result.invoiceProvider && tripInvoiceAdmissionSchema.parse(JSON.parse(env[keys.admission]!)).accountId !== pin.accountId) throw new AppError('UNAVAILABLE');
+      const store = bind(pin), target = { accountId: pin.accountId, livemode: true, restrictedKey: key };
+      const issuer = new StripeTripInvoiceIssuer(target, providerFetch), lookup = new StripeTripInvoiceLookup(target, providerFetch);
+      const check = () => {
+        if (env[purchase.enabled] !== 'true' || env[purchase.admission] !== admission || env[pin.restrictedKeyEnv] !== key ||
+            env[pin.webhookSecretEnv] !== secret || !store.bindDatabaseTarget?.(env.LS_DATABASE_URL ?? '')) throw new AppError('UNAVAILABLE');
+      };
+      const provider: TripInvoiceProvider = { lookup(id) { check(); return lookup.lookup(id); } };
+      result.purchase = { issuer: { issue(order) { check(); return issuer.issue(order); }, send(id,order) { check(); return issuer.send(id,order); } },
+        provider, accountId: pin.accountId, webhookSecret: secret };
+      result.invoiceProvider ??= provider;
+      result.effectStore ??= store;
+      result.availability.invoice = 'configured';
+    } catch { /* An incomplete purchase configuration cannot issue or send invoices. */ }
   }
   return result;
 }

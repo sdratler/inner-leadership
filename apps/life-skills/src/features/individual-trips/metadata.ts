@@ -6,12 +6,12 @@ export type ApprovedTripPhoto = { src: string; width: number; height: number; al
 export type TripLandingMetadataInput = { locale: TripLandingLocale; publicUrl: string; photo: ApprovedTripPhoto; signupOpen?: boolean };
 export const TRIP_LOCKED_LOGO = '/groups/brand/jlfa-logo-locked-v1.png';
 // Plain-text social previews cannot use HTML bdi around the numeric range.
-const hebrewTripAges = '\u20669–15\u2069';
+const hebrewTripAges = '\u20669–17\u2069';
 export const TRIP_LANDING_COPY = {
   en: {
-    title: 'Fishing trips for boys ages 9–15 | Jewish Leadership Fishing Academy',
-    description: 'Explore South Florida fishing trips for boys ages 9–15 with Rabbi Shlomo. Parents can request preferred dates for free.',
-    invitation: 'Join Rabbi Shlomo for a South Florida fishing trip for boys ages 9–15. See past trips and request a date for free.',
+    title: 'Fishing trips for boys ages 9–17 | Jewish Leadership Fishing Academy',
+    description: 'Explore South Florida fishing trips for boys ages 9–17 with Rabbi Shlomo. Parents can request preferred dates for free.',
+    invitation: 'Join Rabbi Shlomo for a South Florida fishing trip for boys ages 9–17. See past trips and request a date for free.',
   },
   he: {
     title: `טיולי דיג לבנים בגילי ${hebrewTripAges} | האקדמיה לדיג ולמנהיגות יהודית`,
@@ -20,7 +20,7 @@ export const TRIP_LANDING_COPY = {
   },
 } as const;
 const TRIP_CONTACT_COPY={
-  en:{title:'Fishing trips with Rabbi Shlomo | Jewish Leadership Fishing Academy',description:'Explore South Florida fishing trips for boys ages 9–15 and ask Rabbi Shlomo about dates.',invitation:'See our past fishing trips and ask Rabbi Shlomo about dates for boys ages 9–15.'},
+  en:{title:'Fishing trips with Rabbi Shlomo | Jewish Leadership Fishing Academy',description:'Explore South Florida fishing trips for boys ages 9–17 and ask Rabbi Shlomo about dates.',invitation:'See our past fishing trips and ask Rabbi Shlomo about dates for boys ages 9–17.'},
   he:{title:'טיולי דיג עם הרב שלמה | האקדמיה לדיג ולמנהיגות יהודית',description:`טיולי דיג בדרום פלורידה לבנים בגילי ${hebrewTripAges}. אפשר לפנות לרב שלמה ולברר על תאריכים.`,invitation:`צפו בטיולי דיג קודמים ופנו לרב שלמה לבירור תאריכים לבנים בגילי ${hebrewTripAges}.`},
 } as const;
 export function tripLandingCopy(locale:TripLandingLocale,signupOpen=false){return signupOpen?TRIP_LANDING_COPY[locale]:TRIP_CONTACT_COPY[locale];}

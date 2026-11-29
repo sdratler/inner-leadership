@@ -14,6 +14,8 @@ import { tripCommandSchema } from './contract.ts';
 import type { IndividualTripStore } from './store.ts';
 import { individualTripRegistrationSchema,individualTripResendSchema,type IndividualTripRegistrationService } from './registration-service.ts';
 import { individualTripIntakeClaimSchema } from './intake-contract.ts';
+import { tripPurchaseSchema, type TripPurchases } from './purchases.ts';
+import type { TripPurchaseWebhook } from './purchase-webhook.ts';
 
 const methods: Record<string, readonly string[]> = {
  '/api/individual-trips': ['GET','POST'],
@@ -22,6 +24,8 @@ const methods: Record<string, readonly string[]> = {
  '/api/individual-trips/intake': ['GET','POST'],
  '/api/individual-trips/intake/dismiss': ['POST'],
  '/api/individual-trips/owner-action': ['POST'],
+ '/api/individual-trips/payment': ['POST'],
+ '/api/individual-trips/stripe-webhook': ['POST'],
  '/api/individual-trips/chat-grants': ['GET','POST'],
 };
 function successResponse(data:unknown, requestId:string, status=200) {
@@ -46,7 +50,8 @@ export type OwnerTripAction=z.infer<typeof ownerTripActionSchema>;
 export interface TripHttpDependencies {
  config:IdentityConfig;trips:IndividualTripStore;registration:IndividualTripRegistrationService;
  sessions:IdentitySessions;auth:IdentityAuthService;limits:RateLimitStore;
- capabilities:{stripeLookup:boolean;mailAdmission:boolean;ownerChat:boolean;siteChat?:boolean};
+ capabilities:{stripeLookup:boolean;mailAdmission:boolean;ownerChat:boolean;siteChat?:boolean;cardPurchase?:boolean};
+ purchases?:TripPurchases; purchaseWebhook?:TripPurchaseWebhook;
  ownerAction(actor:Actor,input:OwnerTripAction):Promise<unknown>;
  chat?:{grant(actor:Actor,input:unknown):Promise<unknown>;revoke(actor:Actor,id:string):Promise<unknown>};
  siteChat?:{connect(actor:Actor,input:unknown):Promise<unknown>;revoke(actor:Actor,callerId:string):Promise<unknown>;connections(actor:Actor):Promise<unknown>};
@@ -67,6 +72,10 @@ export class IndividualTripsHttp {
    if(!config.enabled)throw new AppError('UNAVAILABLE');
    if(url.origin!==config.origin||url.search)throw new AppError('INVALID_REQUEST');
    if(!methods[path]?.includes(request.method))throw new AppError('NOT_FOUND');
+   if(path==='/api/individual-trips/stripe-webhook'){
+    if(!this.deps.purchaseWebhook)throw new AppError('NOT_FOUND');
+    return secure(await this.deps.purchaseWebhook.handle(request));
+   }
    if(request.method==='POST')verifyMutationOrigin(request,config.origin);
    if(path==='/api/individual-trips/register'||path==='/api/individual-trips/resend'){
     const token=tripCookie(request,'__Host-ls-preauth');if(!token)throw new AppError('FORBIDDEN');
@@ -101,10 +110,16 @@ export class IndividualTripsHttp {
     return secure(successResponse(await this.deps.siteChat.connections(actor),requestId));
    }
    if(request.method==='GET'){
-    const state=await this.deps.trips.read(actor);
-    return secure(successResponse({role:actor.role==='practitioner'?'owner':'parent',state,capabilities:actor.role==='practitioner'?this.deps.capabilities:{stripeLookup:false,mailAdmission:false,ownerChat:false}},requestId));
+    const owner=actor.role==='practitioner'?await this.deps.trips.ownerWorkspace(actor):null;
+    const state=owner?.state??await this.deps.trips.read(actor);
+    return secure(successResponse({role:owner?'owner':'parent',state,...(owner?{contacts:owner.contacts}:{}),capabilities:owner?this.deps.capabilities:{stripeLookup:false,mailAdmission:false,ownerChat:false,...(this.deps.purchases?{cardPurchase:true}:{})}},requestId));
    }
    verifyCsrfToken(request.headers.get('x-csrf-token'),this.deps.sessions.csrf(token));
+   if(path==='/api/individual-trips/payment'){
+    if(!this.deps.purchases)throw new AppError('UNAVAILABLE');
+    await this.limit('purchase:'+actor.id,20,60000);
+    return secure(successResponse(await this.deps.purchases.execute(actor,await readJson(request,tripPurchaseSchema)),requestId));
+   }
    if(path.endsWith('/chat-grants')){
     const input=await readJson(request,z.discriminatedUnion('action',[
      z.object({action:z.literal('create'),callerId:z.string(),minutes:z.number(),write:z.boolean()}).strict(),

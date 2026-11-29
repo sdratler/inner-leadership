@@ -1,5 +1,31 @@
 # Verified engineering changes
 
+## 29 November 2026 — Fishing owner workspace, family trip purchases and ages 9–17
+
+JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / OWNER-OPERATIONS-01 / PURCHASE-AGE-01 continues ALIGNMENT-01 / CLARIFICATION-01 and FORM-FIRST-01. The implementation branch `codex/fishing-owner-operations-20261129` began this slice at `c9e33ba854842e28a66f6686b878e90bae0cc215`. The independent shared gateway serves the Fishing app’s approved page bytes.
+
+**Source read and updated.** The owner adopted ages 9–17 inclusive and one-time itemized card payment links for an actual family purchase. The app creates and sends each private invoice after the parent selects card on an accepted offer. Product, Architecture, UI, Website, the current Fishing decisions, Delivery and the existing continuation contain the correction. The ordinary owner workspace uses native Fishing trips, date demand and consent-based contact. The existing shared service hostname and Git repository name are infrastructure identifiers.
+
+| Owning document | Revision read back after PURCHASE-AGE-01 |
+| --- | --- |
+| Product | `AHj4eMR8uKSgygP7PsntHvZBRY7vD8LWBBOLmDQUB-YZYtR4Co_P52zbLs9bjKozSh7VP3MtC_JUowidLe2MvMQnUULIhHOMPRH-63DWoWg` |
+| Architecture | `AHj4eMSneimWpyCwdeFjEbNwgOH1hoDtsd7VCECI-kpkTfz7hEP2YtHwUGlW36TUJ_K7s0DwOYQU_gvJZRI6zGXwWSY9OhHyKKdBcmqJzbQ` |
+| UI | `AHj4eMRRcQMBsfiGrkzGmU9AwA-gd1KBpCzR7QpLFir-1-LgNj2oeWDbn0OmAwEFhn8cHbIS4SDTRn-LCIwQskrPW7wuItEbeiniME20tho` |
+| Website | `AHj4eMT2Whxkxp2Mp-YHsgkshTh19XMP-Ku-QX-QdbU6hgRzFSfHfSCUf_29FjFTjC0AjSVkHdOrcAvpHYaI1Pmx4rFWorucVsBsD26UCtw` |
+| Fishing continuation | `AHj4eMQA1v3Xs4aRMfQtS6adHGyJN6K1do5unq7yKhMo9R3BS7HjL5XvKqGSlVfVfz2o-uigoAWd7OUkwUHHQjN1Pt-M1mM8k4_WmUd2pig` |
+| Delivery | `AHj4eMRdbLrUy4KwLmQliXffjR5vHxuhNvMJQOabTyTTEkVHqnQFZMT0LAPiZi-R9OhI9N7QMdy9GFxrx96LkWwekOb4n6kFQlYQ258A3OE` |
+| Fishing decisions and transition history | `AHj4eMQTQ7uyNvZTDcDXuhILue6x-sqnG99AHsCyWkGP3pV9Nm3J9EdCKUWDb110ZVR2lPOKWEBPiJQmH13YT5tTX-atql57y9d7PqWr-MU` |
+
+**Implemented.** English and Hebrew public descriptions, reservation forms and native new-request and new-offer validation use ages 9–17. Historical events, accepted quotes, family records and consent remain readable. The Fishing owner’s signed-in calendar entry opens the real date and household roster. A selected parent’s saved consent controls access to a private WhatsApp draft. No sample cohort, departure or contact is provisioned.
+
+The private purchase uses the accepted trip, selected children, original fares, existing allocations and applied credit. Stripe creation, attachment and sending use the same durable order across retries. Provider-verified payments allocate seats and update the parent and owner views. The offer delivery timestamp still starts the 48-hour payment clock. The November 28 pilot remains a free date request.
+
+**Verification at implementation.** The native purchase fixture exercised a first child, a 17-year-old sibling, a partial household credit, recovery from an interrupted send, rejection of a different family, a signed payment notification and an idempotent second delivery. An open invoice held both places. A verified paid invoice confirmed both children on the parent and owner views. Merchant sandbox, protected CI, Railway and live browser evidence have separate release receipts.
+
+**Merchant sandbox verified.** A separate run used the Academy’s restricted sandbox key, an isolated native household with children aged 9 and 17, and a test card. Stripe issued one $250.00 invoice for the two frozen fares. Repeated create/send operations reused that invoice. An unpaid notification left both children on hold. After sandbox settlement, a locally signed notification and a fresh Stripe read produced one native receipt. Both children were confirmed in the parent and owner views. Replaying the notification and refreshing payment status kept the same native revision. Stripe suppresses actual email delivery in sandbox. The live webhook, real family email and real-money payment each require separate evidence.
+
+**Rendered review.** The English and Hebrew owner roster and parent contact controls were exercised with synthetic data at desktop and narrow mobile widths. A Hebrew seats fraction needed explicit left-to-right isolation and the corrected view was inspected at 320 and 390 pixels. Private screenshots and test-mail/provider identifiers remain outside public Git.
+
 ## 29 November 2026 — Family registration before activation and link recovery
 
 JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / FORM-FIRST-01 updates the registration order adopted in ALIGNMENT-01 / CLARIFICATION-01. The existing Fishing checkout started at `add0a8342c20769e1895f47150610f40f02c9692` on `codex/fishing-form-first-recovery-20261129`.
