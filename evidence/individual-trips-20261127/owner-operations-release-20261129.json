@@ -1,0 +1,110 @@
+{
+  "checkedAt": "2026-11-29T18:56:41.097Z",
+  "program": "Jewish Leadership Fishing Academy",
+  "head": "5ac76d3d166912d5d814e8fe728bb6d59013a0ee",
+  "app": {
+    "branch": "codex/fishing-owner-operations-20261129",
+    "review": "https://github.com/sdratler/inner-leadership/pull/255",
+    "protectedCI": 46294796890,
+    "trustedControl": 46294794974,
+    "unitTests": 4944,
+    "railwayDeployment": "0c0180b9-33cc-4632-9884-5e4f7e90f9e6",
+    "status": "SUCCESS",
+    "gateway": {
+      "checkedAt": "2026-11-29T18:55:56.601Z",
+      "id": "f63d90f4-3698-4c68-bd91-653ff41468ec",
+      "sha": "e060476d006b3af9218f56115ad586843c0986b8",
+      "status": "SUCCESS",
+      "updatedAt": "2026-11-29T02:12:38.860Z",
+      "unchangedSinceFishingRouting": true
+    }
+  },
+  "public": {
+    "home": "https://bneineviimacademy.org/fishing-academy",
+    "englishForm": "https://life-skills.bneineviimacademy.org/en/trips",
+    "hebrewForm": "https://life-skills.bneineviimacademy.org/he/trips",
+    "ageRange": "9–17",
+    "pageViews": 12,
+    "routeChecks": 54,
+    "reservationClicks": 20,
+    "registrationAndRecoveryViews": 4,
+    "identicalPierHeroCaptures": 8,
+    "metadataPages": 6,
+    "currentPhone": "305-427-8909",
+    "galleryMotionBothLocales": true
+  },
+  "owner": {
+    "url": "https://life-skills.bneineviimacademy.org/en/trips/owner",
+    "rosterRenderedCases": 18,
+    "publicAndHouseholdRecordsKeptSeparate": true,
+    "pilotDate": "2026-12-13",
+    "pilotStatus": "interested",
+    "offers": 0,
+    "matchedAfterParentSignOut": true,
+    "activeOwnerWorkspaceMatched": true,
+    "earlierOrdinaryOwnerBrowserTime": "2026-11-29T05:11:32.5834254Z"
+  },
+  "purchases": {
+    "acceptedHouseholdOfferOnly": true,
+    "stripeSandbox": {
+      "time": "2026-11-29T18:17:44.714Z",
+      "currency": "USD",
+      "amountMinor": 25000,
+      "childrenConfirmed": 2,
+      "receiptCount": 1,
+      "verifiedAgainstStripe": true
+    },
+    "parentPaymentRenderCases": 9,
+    "realRailwayRuntime": {
+      "registration": true,
+      "transactional": true,
+      "card": false,
+      "webhook": false,
+      "invoice": "disabled"
+    },
+    "liveCardEnabled": false,
+    "liveSignedNoopHttpStatus": null,
+    "liveUnauthorizedPaymentHttpStatus": 401,
+    "actualProductionCardPaymentTested": false
+  },
+  "seminar": {
+    "url": "https://bneineviimacademy.org/fish",
+    "files": [
+      {
+        "url": "https://bneineviimacademy.org/seminar/seminar-page-qr.png",
+        "decoded": "https://bneineviimacademy.org/fish"
+      },
+      {
+        "url": "https://bneineviimacademy.org/seminar/seminar-page-qr.svg",
+        "decoded": "https://bneineviimacademy.org/fish"
+      },
+      {
+        "url": "https://bneineviimacademy.org/seminar/bass-fishing-seminar-20261122.jpg",
+        "decoded": "https://bneineviimacademy.org/fish"
+      }
+    ],
+    "mobileScreenshot": "seminar-mobile.png"
+  },
+  "manual": {
+    "realPersonalRecoveryInbox": "owner will test personally",
+    "physicalHandsetAndWhatsAppNativePreview": "pending",
+    "liveStripe": "Sandbox passed. Live merchant security verification must finish before credential and signed event setup."
+  },
+  "sourceReadback": [
+    {
+      "document": "Fishing continuation",
+      "tab": "t.5ucllbuab4bn",
+      "revision": "AHj4eMTJDs6POmNqjJ363PHzyXsIDA6NcH7YvAgksgneffI9DLnXjivAiuciwCvd-mCrN5bqYmEo68y8Cr6vrYN9VEsHmacCZ6lCuUWOmOs"
+    },
+    {
+      "document": "Delivery",
+      "tab": "t.0",
+      "revision": "AHj4eMS_u0yo_DTfQxADDawrWrl7DOG_xtJ0wC_pnVjP9TqUHYOwmIIBtx8jvcDfXcy87TDGhOKuD7wWATIkouN0vgy2tD__O1a9ZbsewhI"
+    },
+    {
+      "document": "Fishing current decisions",
+      "tab": "t.smqvpaadni43",
+      "revision": "AHj4eMQ9zqTyd24H5ZUnWWZvHePV2gsqhQgyzYV3k3fcfOT_xRMy9xudqFLjyJSf2FzdHMMSl2T85T0QD5n_kqcow4UijwUUBx4Y99DUals"
+    }
+  ]
+}
