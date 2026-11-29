@@ -31,6 +31,7 @@ function scheduleOperational(runtime:Awaited<ReturnType<typeof individualTripsRu
  if(!runtime.operationalAdmission)return;
  const jobs=runtime.committed.slice();
  for(const job of jobs)after(async()=>{try{await deliverTripOperationalMail({store:runtime.identity.store,identity:runtime.identity.config,tripConfig:runtime.config,clock:runtime.identity.clock,trips:runtime.trips,actor:job.actor},job.operationId,process.env,runtime.operationalAdmission);}catch{console.error('FISHING_OPERATIONAL_DELIVERY_FAILED');}});
+ for(const grant of runtime.settlementCommitted.slice())after(async()=>{try{await deliverTripOperationalMail({store:runtime.identity.store,identity:runtime.identity.config,tripConfig:runtime.config,clock:runtime.identity.clock,trips:runtime.trips,settlementGrant:grant},grant.operationId,process.env,runtime.operationalAdmission);}catch{console.error('FISHING_SETTLEMENT_DELIVERY_FAILED');}});
 }
 export const GET=handle;
 export const POST=handle;

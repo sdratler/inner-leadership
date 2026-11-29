@@ -8,9 +8,12 @@ export interface TripInvoiceOrder {
   id:string;workspaceId:string;householdId:string;offerId:string;quoteId:string;email:string;dueAt:string;
   lines:{description:string;amountMinor:number}[];
 }
+export type TripInvoiceCheckpoint=(stage:'customer'|'invoice',id:string)=>Promise<void>;
+export type TripInvoiceRecovery={status:'none'}|{status:'draft';invoiceId:string}|{status:'invoice';invoice:VerifiedTripInvoice};
 export interface TripInvoiceIssuer {
-  issue(order:TripInvoiceOrder):Promise<VerifiedTripInvoice>;
+  issue(order:TripInvoiceOrder,persist?:TripInvoiceCheckpoint):Promise<VerifiedTripInvoice>;
   send(invoiceId:string,orderId:string):Promise<void>;
+  recover?(order:TripInvoiceOrder,customerId:string,invoiceId?:string):Promise<TripInvoiceRecovery>;
 }
 const money=z.number().int().positive().max(100_000_000),metadata=z.record(z.string(),z.string());
 const orderSchema=z.strictObject({id:z.uuid(),workspaceId:z.uuid(),householdId:z.uuid(),offerId:z.uuid(),quoteId:z.uuid(),
@@ -21,6 +24,7 @@ const invoiceEnvelope=z.object({id:z.string().regex(/^in_[A-Za-z0-9]+$/),object:
   customer:z.string(),currency:z.literal('usd'),total:z.number().int().min(0),status:z.enum(['draft','open','paid','void','uncollectible']),
   auto_advance:z.literal(false),due_date:z.number().int().positive(),metadata});
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
+const missingInvoice=Symbol('authoritative_invoice_missing');
 const sameMetadata=(left:Record<string,string>,right:Record<string,string>)=>Object.keys(left).length===Object.keys(right).length&&Object.entries(left).every(([key,value])=>right[key]===value);
 function pins(order:TripInvoiceOrder){
   return{fishing_order_id:order.id,fishing_workspace_id:order.workspaceId,fishing_household_id:order.householdId,
@@ -45,24 +49,28 @@ export class StripeTripInvoiceIssuer implements TripInvoiceIssuer {
     this.lookup=new StripeTripInvoiceLookup(this.admission,request);
   }
   private key(orderId:string,step:string){return 'fishing-invoice-v1:'+sha(this.admission.accountId+':'+orderId)+':'+step;}
-  private async api(path:string,body?:URLSearchParams,key?:string):Promise<unknown>{
+  private async api(path:string,body?:URLSearchParams,key?:string,acceptMissingInvoice=false):Promise<unknown>{
     try{
       const response=await this.request('https://api.stripe.com/v1/'+path,{method:body?'POST':'GET',redirect:'error',cache:'no-store',
         headers:{Authorization:'Bearer '+this.admission.restrictedKey,'Stripe-Version':'2026-11-18.endive',
           ...(body?{'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':key!}:{})},
         ...(body?{body:body.toString()}:{}),signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw new AppError('UNAVAILABLE');
       const text=await response.text();if(text.length>1_000_000)throw new AppError('UNAVAILABLE');
-      return JSON.parse(text);
+      const value:unknown=JSON.parse(text);
+      if(!response.ok){
+        if(acceptMissingInvoice&&!body&&response.status===404&&z.object({error:z.object({type:z.literal('invalid_request_error'),code:z.literal('resource_missing')})}).safeParse(value).success)return missingInvoice;
+        throw new AppError('UNAVAILABLE');
+      }
+      return value;
     }catch{throw new AppError('UNAVAILABLE');} // Do not disclose provider bodies, recipients or keys.
   }
   private async account(){
     const account=z.object({id:z.string(),object:z.literal('account')}).safeParse(await this.api('account'));
     if(!account.success||account.data.id!==this.admission.accountId)throw new AppError('UNAVAILABLE');
   }
-  private envelope(value:unknown,order:TripInvoiceOrder,customerId:string,status:'draft'|'open'|'either'){
+  private envelope(value:unknown,order:TripInvoiceOrder,customerId:string,status:'draft'|'open'|'either'|'any'){
     const parsed=invoiceEnvelope.safeParse(value),expected=pins(order);
-    if(!parsed.success||parsed.data.livemode!==this.admission.livemode||parsed.data.customer!==customerId||(status==='either'?!['draft','open'].includes(parsed.data.status):parsed.data.status!==status)
+    if(!parsed.success||parsed.data.livemode!==this.admission.livemode||parsed.data.customer!==customerId||(status!=='any'&&(status==='either'?!['draft','open'].includes(parsed.data.status):parsed.data.status!==status))
         ||parsed.data.due_date!==Math.floor(Date.parse(order.dueAt)/1000)
         ||Object.entries(expected).some(([key,value])=>parsed.data.metadata[key]!==value))throw new AppError('CONFLICT');
     return parsed.data;
@@ -90,7 +98,7 @@ export class StripeTripInvoiceIssuer implements TripInvoiceIssuer {
     try{hosted=new URL(invoice.hosted_invoice_url);}catch{throw new AppError('CONFLICT');}
     if(hosted.protocol!=='https:'||hosted.hostname!=='invoice.stripe.com'||hosted.port||hosted.username||hosted.password)throw new AppError('CONFLICT');
   }
-  async issue(input:TripInvoiceOrder):Promise<VerifiedTripInvoice>{
+  async issue(input:TripInvoiceOrder,persist?:TripInvoiceCheckpoint):Promise<VerifiedTripInvoice>{
     const parsed=orderSchema.safeParse(input);
     if(!parsed.success)throw new AppError('INVALID_REQUEST');
     const order=parsed.data,tags=pins(order),total=Number(tags.fishing_total_minor);
@@ -99,9 +107,11 @@ export class StripeTripInvoiceIssuer implements TripInvoiceIssuer {
     const customer=customerSchema.safeParse(await this.api('customers',params({email:order.email,description:'Fishing Academy trip order'},tags),this.key(order.id,'customer')));
     if(!customer.success||customer.data.livemode!==this.admission.livemode||customer.data.email.trim().toLowerCase()!==order.email
         ||Object.entries(tags).some(([key,value])=>customer.data.metadata[key]!==value))throw new AppError('CONFLICT');
+    await persist?.('customer',customer.data.id);
     const created=this.envelope(await this.api('invoices',params({customer:customer.data.id,currency:'usd',collection_method:'send_invoice',
       auto_advance:'false','automatic_tax[enabled]':'false',pending_invoice_items_behavior:'exclude',due_date:String(Math.floor(Date.parse(order.dueAt)/1000)),
       description:'Fishing Academy trip order '+order.id},tags),this.key(order.id,'invoice')),order,customer.data.id,'draft');
+    await persist?.('invoice',created.id);
     for(const [index,line] of order.lines.entries()){
       const item=z.object({id:z.string().regex(/^ii_[A-Za-z0-9]+$/),object:z.literal('invoiceitem'),invoice:z.literal(created.id),customer:z.literal(customer.data.id),
         livemode:z.literal(this.admission.livemode),currency:z.literal('usd'),amount:z.literal(line.amountMinor)}).safeParse(
@@ -118,6 +128,49 @@ export class StripeTripInvoiceIssuer implements TripInvoiceIssuer {
     this.open(invoice,order.id);
     if(invoice.customer!==customer.data.id||Object.entries(tags).some(([key,value])=>invoice.metadata[key]!==value))throw new AppError('CONFLICT');
     return invoice;
+  }
+  /** Ordinary customer listing, not eventually consistent metadata search.
+   * Recovery never creates, completes, deletes, sends or pays an invoice. A
+   * draft is unresolved even when all its lines happen to be complete. */
+  async recover(input:TripInvoiceOrder,customerId:string,invoiceId?:string):Promise<TripInvoiceRecovery>{
+    const parsed=orderSchema.safeParse(input);
+    if(!parsed.success||!/^cus_[A-Za-z0-9]{1,200}$/.test(customerId)||(invoiceId!==undefined&&!/^in_[A-Za-z0-9]{1,200}$/.test(invoiceId)))throw new AppError('INVALID_REQUEST');
+    const order=parsed.data,tags=pins(order),total=Number(tags.fishing_total_minor);
+    if(total>100_000_000)throw new AppError('INVALID_REQUEST');
+    await this.account();
+    const customer=customerSchema.safeParse(await this.api('customers/'+customerId));
+    if(!customer.success||customer.data.id!==customerId||customer.data.livemode!==this.admission.livemode
+        ||customer.data.email.trim().toLowerCase()!==order.email||Object.entries(tags).some(([key,value])=>customer.data.metadata[key]!==value))throw new AppError('CONFLICT');
+    const list=async()=>{
+      const result=z.object({object:z.literal('list'),has_more:z.literal(false),data:z.array(z.object({id:z.string().regex(/^in_[A-Za-z0-9]+$/),object:z.literal('invoice'),customer:z.literal(customerId),livemode:z.literal(this.admission.livemode)})).max(1)})
+        .safeParse(await this.api('invoices?customer='+customerId+'&limit=2'));
+      if(!result.success)throw new AppError('CONFLICT');
+      return result.data.data[0]?.id;
+    };
+    const listed=await list();
+    if(!listed){
+      if(invoiceId){
+        const evidence=await this.api('invoices/'+invoiceId,undefined,undefined,true);
+        const deleted=z.object({id:z.literal(invoiceId),object:z.literal('invoice'),deleted:z.literal(true)}).safeParse(evidence);
+        if(evidence!==missingInvoice&&!deleted.success)throw new AppError('CONFLICT');
+      }
+      if(await list())throw new AppError('CONFLICT');
+      return{status:'none'};
+    }
+    if(invoiceId!==undefined&&listed!==invoiceId)throw new AppError('CONFLICT');
+    const raw=await this.api('invoices/'+listed),candidate=this.envelope(raw,order,customerId,'any');
+    if(candidate.id!==listed||!z.object({collection_method:z.literal('send_invoice')}).safeParse(raw).success)throw new AppError('CONFLICT');
+    if(candidate.status==='draft'){
+      if(await list()!==listed)throw new AppError('CONFLICT');
+      return{status:'draft',invoiceId:listed};
+    }
+    if(candidate.total!==total)throw new AppError('CONFLICT');
+    await this.lines(listed,order);
+    const invoice=await this.lookup.lookup(listed);
+    if(invoice.status==='draft'||invoice.customer!==customerId||invoice.customer_email.trim().toLowerCase()!==order.email||invoice.total!==total
+        ||Object.entries(tags).some(([key,value])=>invoice.metadata[key]!==value))throw new AppError('CONFLICT');
+    if(await list()!==listed)throw new AppError('CONFLICT');
+    return{status:'invoice',invoice};
   }
   async send(invoiceId:string,orderId:string):Promise<void>{
     if(!/^in_[A-Za-z0-9]+$/.test(invoiceId)||!z.uuid().safeParse(orderId).success)throw new AppError('INVALID_REQUEST');

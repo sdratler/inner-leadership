@@ -67,6 +67,17 @@ export function tripDemand(state: TripState) {
 /** A projection is not authorization; native store rechecks live membership first. */
 export function projectTripState(state: TripState, actor: TripActor): TripState {
   const result = structuredClone(state);
+  for (const offer of result.offers) {
+    if (actor.role === 'parent' && offer.invoice?.status === 'open' &&
+      dueMinor(result,offer) !== (offer.invoice.verifiedRemainingMinor ?? offer.invoice.amountMinor)) offer.invoice.url = '';
+    if (offer.cardOrder) {
+      delete offer.cardOrder.selection;
+      if (actor.role !== 'owner') {
+        delete offer.cardOrder.providerCustomerId;
+        delete offer.cardOrder.providerInvoiceId;
+      }
+    }
+  }
   if (actor.role === 'owner') return result;
   const family = ownHousehold(result, actor), childIds = new Set(family.children.map(row => row.id));
   result.revision = family.revision;
@@ -144,6 +155,14 @@ function finalizePending(state: TripState, offer: TripOffer, context: TripComman
     if (paidMinor(state, offer, child) > 0) { child.status = 'reconciliation_required'; continue; }
     child.status = 'cancelled'; child.cancellationFinalizedAt = context.now.toISOString();
   }
+  refreshOffer(state, offer);
+}
+export function closeUnissuedCardOrder(state: TripState, offer: TripOffer, ownerId: string, context: TripCommandContext): void {
+  ensure(offer.cardOrder && !offer.invoice);
+  offer.exceptions.push({ at: context.now.toISOString(), actorAccountId: ownerId, childIds: [], grantCredit: false,
+    note: 'Verified that no invoice exists for interrupted card order ' + offer.cardOrder!.id });
+  delete offer.cardOrder;
+  finalizePending(state, offer, context);
   refreshOffer(state, offer);
 }
 function addAllocation(state: TripState, offer: TripOffer, amount: number, source: 'receipt' | 'credit', sourceId: string, context: TripCommandContext, receivedAt?:string): number {
@@ -303,7 +322,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const offer: TripOffer = {
       id, quoteId: nextId(), householdId: family.id, departureId: item.id, priceVersion: state.priceVersion,
       snapshot: { kind: item.kind, date: nyDate(item.departureAt), pickupHubId: item.pickupHub.id, pickupHubLabel: item.pickupHub.label, departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
-      children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
+      children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), fareTier: existingSiblings + index === 0 ? 'first' : 'sibling', amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
       deliveryState: 'pending_delivery', preparedAt: now, sentAt: null, paymentDeadline: null, acceptedAt: null, status: 'pending_delivery', invoice: null, paymentUnknown: false, expirationRequestedAt: null, ownerNote: command.ownerNote, exceptions: [],
     };
     state.offers.push(offer); touched.add(family.id); reply = { id, offerId: id, status: offer.status };
@@ -343,7 +362,10 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const result = recordReceipt(state, offer, { source: 'stripe', paymentKey: `stripe:${command.paymentKey}`, providerEventId: command.providerEventId, amountMinor: command.amountMinor, receivedAt: command.receivedAt }, ctx); reply = { ...result, offerId: offer.id, status: offer.status };
   } else if (command.type === 'cash.record_received') {
     const offer = targetOffer();
-    ensure(!offer.cardOrder || Boolean(offer.invoice?.allPaymentsReconciled));
+    // Keep the original quote stable while the invoice is being assembled.
+    // After attachment, genuine cash retains its existing receipt and matching
+    // path, including reconciliation of an overpayment or off-Stripe amount.
+    ensure(!offer.cardOrder || Boolean(offer.invoice));
     const result = recordReceipt(state, offer, { source: 'cash', paymentKey: `cash:${command.receiptReference}`, amountMinor: command.amountMinor, receivedAt: now }, ctx); reply = { ...result, offerId: offer.id, status: offer.status };
   } else if (command.type === 'payment.link_cash_out_of_band') {
     const offer = targetOffer(); ensure(offer.invoice?.id === command.invoiceId, 'NOT_FOUND');

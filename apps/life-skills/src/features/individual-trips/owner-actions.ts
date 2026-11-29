@@ -54,6 +54,13 @@ export class IndividualTripOwnerActions {
    await this.trips.executeInternal(actor,{...command,operationId:randomUUID(),expectedRevision:state.revision});state=await this.trips.read(actor);
   }
   if(['paid','void','uncollectible'].includes(invoice.status))return this.trips.executeInternal(actor,{type:'invoice.reconcile_closed',offerId:offer.id,invoiceId:invoice.id,status:invoice.status,allPaymentsReconciled:true,operationId:input.operationId,expectedRevision:state.revision});
-  return{status:invoice.status,revision:state.revision,reconciledPayments:commands.length};
+  const revision=await this.trips.withOwnerPurchase(actor,offer.id,offer.quoteId,(current,target)=>{
+   if(target.invoice?.id!==invoice.id)throw new AppError('CONFLICT');
+   const previous=target.invoice.verifiedRemainingMinor??target.invoice.amountMinor;
+   const changed=invoice.amount_remaining<previous;
+   if(changed)target.invoice.verifiedRemainingMinor=invoice.amount_remaining;
+   return{changed,value:current.revision+(changed?1:0)};
+  });
+  return{status:invoice.status,revision,reconciledPayments:commands.length};
  }
 }

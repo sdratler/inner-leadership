@@ -9,6 +9,8 @@ type Call={path:string;method:string;key:string|null;body:URLSearchParams;redire
 function fixture(){
   const calls:Call[]=[],cached=new Map<string,{path:string;body:string;value:unknown}>();
   const state={sends:0,customers:0,invoices:0,finalizes:0,failPath:'',
+    invoiceGetStatus:200,missingCode:'resource_missing',invoiceDeleted:false,listHasMore:false,listExtra:false,listEmpty:false,listCalls:0,
+    customer:{id:'cus_synthetic',object:'customer',livemode:false,email:'synthetic@example.invalid',metadata:{} as Record<string,string>},
     reply:(_path:string,_method:string,value:unknown):unknown=>value,
     invoice:{id:'in_synthetic',object:'invoice',livemode:false,currency:'usd',customer:'cus_synthetic',customer_email:'synthetic@example.invalid',
       status:'draft',collection_method:'send_invoice',amount_due:0,amount_paid:0,amount_remaining:0,amount_paid_off_stripe:0,total:0,starting_balance:0,
@@ -19,6 +21,7 @@ function fixture(){
     const u=new URL(String(url)),path=u.pathname.slice(4),method=options?.method??'GET',body=new URLSearchParams(String(options?.body??'')),headers=new Headers(options?.headers),key=headers.get('Idempotency-Key');
     calls.push({path,method,key,body,redirect:options?.redirect});
     if(path===state.failPath)throw Error('Synthetic transport error with private provider details');
+    if(path==='invoices/in_synthetic'&&method==='GET'&&state.invoiceGetStatus!==200)return new Response(JSON.stringify({error:{type:'invalid_request_error',code:state.missingCode}}),{status:state.invoiceGetStatus});
     if(method==='POST'&&key&&cached.has(key)){
       const prior=cached.get(key)!;
       return new Response(JSON.stringify(prior.body===body.toString()&&prior.path===path?prior.value:{error:'idempotency conflict'}),{status:prior.body===body.toString()&&prior.path===path?200:409});
@@ -26,7 +29,11 @@ function fixture(){
     let value:unknown;
     if(path==='account')value={id:admission.accountId,object:'account'};
     else if(path==='customers'&&method==='POST'){
-      state.customers++;value={id:'cus_synthetic',object:'customer',livemode:false,email:body.get('email'),metadata:tags(body)};
+      state.customers++;state.customer.email=body.get('email')!;state.customer.metadata=tags(body);value=state.customer;
+    }else if(path==='customers/cus_synthetic')value=state.customer;
+    else if(path==='invoices'&&method==='GET'){
+      state.listCalls++;expect(u.searchParams.get('customer')).toBe('cus_synthetic');expect(u.searchParams.get('limit')).toBe('2');
+      value={object:'list',has_more:state.listHasMore,data:state.listEmpty||state.invoices===0?[]:state.listExtra?[state.invoice,{...state.invoice,id:'in_other'}]:[state.invoice]};
     }else if(path==='invoices'&&method==='POST'){
       state.invoices++;state.invoice.metadata=tags(body);state.invoice.due_date=Number(body.get('due_date'));value=state.invoice;
     }else if(path==='invoiceitems'&&method==='POST'){
@@ -38,7 +45,7 @@ function fixture(){
     else if(path==='invoices/in_synthetic/finalize'&&method==='POST'){
       state.finalizes++;state.invoice.status='open';state.invoice.hosted_invoice_url='https://invoice.stripe.com/i/synthetic';value=state.invoice;
     }else if(path==='invoices/in_synthetic/send'&&method==='POST'){state.sends++;value=state.invoice;}
-    else if(path==='invoices/in_synthetic')value=state.invoice;
+    else if(path==='invoices/in_synthetic')value=state.invoiceDeleted?{id:state.invoice.id,object:'invoice',deleted:true}:state.invoice;
     else if(path==='invoice_payments')value={object:'list',has_more:false,data:[]};
     else throw Error('Unexpected synthetic request');
     value=JSON.parse(JSON.stringify(state.reply(path,method,value)));
@@ -120,4 +127,74 @@ it('does not automatically retry an uncertain send',async()=>{
   const f=fixture(),input=order();await f.issuer.issue(input);f.state.failPath='invoices/in_synthetic/send';
   await expect(f.issuer.send('in_synthetic',input.id)).rejects.toMatchObject({code:'UNAVAILABLE'});
   expect(f.calls.filter(c=>c.path===f.state.failPath)).toHaveLength(1);
+});
+it('awaits durable customer and invoice checkpoints before the next provider write',async()=>{
+  const f=fixture(),seen:string[]=[];let customerReady!:()=>void,invoiceReady!:()=>void;
+  const customerGate=new Promise<void>(resolve=>{customerReady=resolve;}),invoiceGate=new Promise<void>(resolve=>{invoiceReady=resolve;});
+  const issuing=f.issuer.issue(order(),async(stage,id)=>{seen.push(stage+':'+id);await(stage==='customer'?customerGate:invoiceGate);});
+  await vi.waitFor(()=>expect(seen).toEqual(['customer:cus_synthetic']));
+  expect(f.state.invoices).toBe(0);customerReady();
+  await vi.waitFor(()=>expect(seen).toEqual(['customer:cus_synthetic','invoice:in_synthetic']));
+  expect(f.state.lines).toHaveLength(0);expect(f.state.finalizes).toBe(0);invoiceReady();
+  await expect(issuing).resolves.toMatchObject({id:'in_synthetic'});
+});
+it('does not create an invoice after a failed customer checkpoint and can prove authoritative absence after the replay window',async()=>{
+  const f=fixture(),input=order();
+  await expect(f.issuer.issue(input,async stage=>{if(stage==='customer')throw Error('native checkpoint unavailable');})).rejects.toThrow('native checkpoint unavailable');
+  expect(f.state.customers).toBe(1);expect(f.state.invoices).toBe(0);
+  const before=f.calls.length;vi.spyOn(Date,'now').mockReturnValue(Date.now()+3*86400000);
+  await expect(f.issuer.recover(input,'cus_synthetic')).resolves.toEqual({status:'none'});
+  expect(f.calls.slice(before).every(c=>c.method==='GET'&&!c.path.includes('search'))).toBe(true);
+});
+it('keeps a checkpointed interrupted draft unresolved, with its verified ID and no lines, finalize or send during recovery',async()=>{
+  const f=fixture(),input=order();
+  await expect(f.issuer.issue(input,async stage=>{if(stage==='invoice')throw Error('native checkpoint unavailable');})).rejects.toThrow();
+  expect(f.state.lines).toHaveLength(0);expect(f.state.finalizes).toBe(0);
+  const before=f.calls.length;
+  await expect(f.issuer.recover(input,'cus_synthetic')).resolves.toEqual({status:'draft',invoiceId:'in_synthetic'});
+  await expect(f.issuer.recover(input,'cus_synthetic','in_synthetic')).resolves.toEqual({status:'draft',invoiceId:'in_synthetic'});
+  expect(f.calls.slice(before).every(c=>c.method==='GET')).toBe(true);
+  expect(f.state.finalizes).toBe(0);expect(f.state.sends).toBe(0);
+});
+it.each(['open','paid','void','uncollectible'])('recovers the exact %s invoice after23h with immutable order/amount/recipient/lines and no provider writes',async status=>{
+  const f=fixture(),input=order();await f.issuer.issue(input);f.state.invoice.status=status;
+  if(status==='paid'){f.state.invoice.amount_paid=25000;f.state.invoice.amount_remaining=0;}
+  if(status==='void'){f.state.invoice.amount_due=0;f.state.invoice.amount_remaining=0;}
+  const before=f.calls.length;vi.spyOn(Date,'now').mockReturnValue(Date.now()+3*86400000);
+  await expect(f.issuer.recover(input,'cus_synthetic','in_synthetic')).resolves.toMatchObject({status:'invoice',invoice:{id:'in_synthetic',status,total:25000}});
+  expect(f.calls.slice(before).every(c=>c.method==='GET'&&!c.key&&!c.path.includes('search'))).toBe(true);
+  expect(f.state.invoices).toBe(1);expect(f.state.sends).toBe(0);
+});
+it.each(['id','email','mode','order'])('rejects dedicated customer %s drift before listing invoices',async kind=>{
+  const f=fixture(),input=order();await f.issuer.issue(input);
+  if(kind==='id')f.state.customer.id='cus_other';
+  if(kind==='email')f.state.customer.email='other@example.invalid';
+  if(kind==='mode')f.state.customer.livemode=true;
+  if(kind==='order')f.state.customer.metadata.fishing_order_id='66666666-6666-4666-8666-666666666666';
+  await expect(f.issuer.recover(input,'cus_synthetic')).rejects.toMatchObject({code:'CONFLICT'});expect(f.state.listCalls).toBe(0);
+});
+it.each(['pagination','multiple','id','list-gap','metadata','amount','recipient','line'])('rejects ambiguous or drifted %s invoice evidence',async kind=>{
+  const f=fixture(),input=order();await f.issuer.issue(input);
+  if(kind==='pagination')f.state.listHasMore=true;
+  if(kind==='multiple')f.state.listExtra=true;
+  if(kind==='list-gap')f.state.listEmpty=true;
+  if(kind==='metadata')f.state.invoice.metadata.fishing_offer_id='66666666-6666-4666-8666-666666666666';
+  if(kind==='amount')f.state.invoice.total=1;
+  if(kind==='recipient')f.state.invoice.customer_email='other@example.invalid';
+  if(kind==='line')f.state.lines[0]!.amount++;
+  await expect(f.issuer.recover(input,'cus_synthetic',kind==='id'?'in_other':'in_synthetic')).rejects.toMatchObject({code:'CONFLICT'});
+});
+it.each(['missing','deleted'])('requires ordinary empty customer listings plus exact %s evidence to close a recorded invoice absence',async kind=>{
+  const f=fixture(),input=order();await f.issuer.issue(input);f.state.listEmpty=true;
+  if(kind==='missing')f.state.invoiceGetStatus=404;else f.state.invoiceDeleted=true;
+  const before=f.calls.length;
+  await expect(f.issuer.recover(input,'cus_synthetic','in_synthetic')).resolves.toEqual({status:'none'});
+  expect(f.state.listCalls).toBe(2);expect(f.calls.slice(before).every(c=>c.method==='GET')).toBe(true);
+});
+it.each(['denied','unknown404','appeared'])('does not turn %s evidence into an absent invoice',async kind=>{
+  const f=fixture(),input=order();await f.issuer.issue(input);f.state.listEmpty=true;f.state.invoiceGetStatus=404;
+  if(kind==='denied')f.state.invoiceGetStatus=403;
+  if(kind==='unknown404')f.state.missingCode='not_authoritative';
+  if(kind==='appeared')f.state.reply=(path,_method,value)=>path==='invoices'&&f.state.listCalls===2?{object:'list',has_more:false,data:[f.state.invoice]}:value;
+  await expect(f.issuer.recover(input,'cus_synthetic','in_synthetic')).rejects.toThrow();
 });

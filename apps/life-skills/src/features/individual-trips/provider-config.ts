@@ -126,7 +126,8 @@ export function tripProviderConfiguration(identity: Identity, config: TripRuntim
             env[pin.webhookSecretEnv] !== secret || !store.bindDatabaseTarget?.(env.LS_DATABASE_URL ?? '')) throw new AppError('UNAVAILABLE');
       };
       const provider: TripInvoiceProvider = { lookup(id) { check(); return lookup.lookup(id); } };
-      result.purchase = { issuer: { issue(order) { check(); return issuer.issue(order); }, send(id,order) { check(); return issuer.send(id,order); } },
+      result.purchase = { issuer: { issue(order,checkpoint) { check(); return issuer.issue(order,checkpoint); },
+        recover(order,customer,invoice) { check(); return issuer.recover(order,customer,invoice); }, send(id,order) { check(); return issuer.send(id,order); } },
         provider, accountId: pin.accountId, webhookSecret: secret };
       result.invoiceProvider ??= provider;
       result.effectStore ??= store;

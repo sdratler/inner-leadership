@@ -11,13 +11,15 @@ import { IndividualTripOwnerChat } from './owner-chat.ts';
 import type { Actor } from '../identity/types.ts';
 import { tripProviderConfiguration } from './provider-config.ts';
 import { IndividualTripSiteChat,tripSiteConfig } from './site-chat.ts';
+import type { TripSettlementMailGrant } from './operational-mail.ts';
 
 export async function individualTripsRuntime(){
  const original=await identityRuntime(),config=tripRuntimeConfig(process.env,original.config);
  const providers=tripProviderConfiguration(original,config,process.env);
  const identity=providers.effectStore?{...original,store:providers.effectStore}:original;
  const committed:{actor:Actor;operationId:string}[]=[];
- const trips=new IndividualTripStore(identity.store,identity.config,config,identity.clock,{queueMail:true,onCommitted:(actor,operationId)=>committed.push({actor,operationId})});
+ const settlementCommitted:TripSettlementMailGrant[]=[];
+ const trips=new IndividualTripStore(identity.store,identity.config,config,identity.clock,{queueMail:true,onCommitted:(actor,operationId)=>committed.push({actor,operationId}),onSettlementCommitted:grant=>settlementCommitted.push(grant)});
  // Each purpose is independently closed until its exact release pins and
  // existing credential references validate against the original native driver.
  const {registrationAdmission,operationalAdmission}=providers;
@@ -31,5 +33,5 @@ export async function individualTripsRuntime(){
   capabilities:{stripeLookup:providers.invoiceProvider!==null,cardPurchase:Boolean(purchase),mailAdmission:operationalAdmission!==null,ownerChat:chat!==null,siteChat:siteChat!==null},ownerAction:(actor,input)=>ownerActions.execute(actor,input),
   ...(purchase?{purchases:new TripPurchases(trips,purchase.issuer,purchase.provider),purchaseWebhook:new TripPurchaseWebhook(trips,purchase.provider,purchase.webhookSecret,purchase.accountId,true)}:{}),
   ...(chat?{chat}:{}),...(siteChat?{siteChat}:{})});
- return{identity,config,trips,http,registrationAdmission,operationalAdmission,chat,siteChat,committed,providerAvailability:providers.availability};
+ return{identity,config,trips,http,registrationAdmission,operationalAdmission,chat,siteChat,committed,settlementCommitted,providerAvailability:providers.availability};
 }

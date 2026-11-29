@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
@@ -9,7 +9,9 @@ import type { IdentityStore } from '../../src/features/identity/store.ts';
 import type { TripCommand, TripDepartureInput } from '../../src/features/individual-trips/contract.ts';
 import type { AuthEmailMessage } from '../../src/providers/email/transport.ts';
 import { IndividualTripStore } from '../../src/features/individual-trips/store.ts';
-import { queueTripOperationalMail, deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION, type TripOperationalMailAdmission, type TripOperationalMailRuntime, type TripOperationalTransportFactory } from '../../src/features/individual-trips/operational-mail.ts';
+import { queueTripOperationalMail, deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION, type TripOperationalMailAdmission, type TripOperationalMailRuntime, type TripOperationalTransportFactory, type TripSettlementMailGrant } from '../../src/features/individual-trips/operational-mail.ts';
+import type { VerifiedTripInvoice } from '../../src/features/individual-trips/invoice-provider.ts';
+import { TripPurchaseWebhook } from '../../src/features/individual-trips/purchase-webhook.ts';
 
 let fx: Awaited<ReturnType<typeof tripDatabase>>;
 const network = vi.fn(async () => { throw new Error('REAL_NETWORK_NOT_ADMITTED'); });
@@ -76,6 +78,152 @@ beforeEach(async () => {
   await fx.db.query('UPDATE ls_identity.sessions SET revoked_at=NULL,expires_at=$1', [new Date(fx.clock.now().getTime() + 90 * 86400000)]);
 });
 afterAll(async () => { try { expect(network).not.toHaveBeenCalled(); await fx?.db.close(); } finally { vi.unstubAllGlobals(); } });
+
+async function cardSettlement() {
+  const prepared = await offer(), selected = prepared.state.offers[0]!;
+  await fx.trips.recordManualDelivery(fx.owner.actor, { type: 'delivery.record_sent', operationId: randomUUID(), expectedRevision: prepared.state.revision,
+    offerId: selected.id, sentAt: fx.clock.now().toISOString() }, 'synthetic manually delivered');
+  await execute(fx.parent.actor, { type: 'offer.accept', offerId: selected.id, quoteId: selected.quoteId, acceptedDate: selected.snapshot.date, pickupHubId: selected.snapshot.pickupHubId });
+  const orderId = randomUUID(), total = selected.children.reduce((sum, child) => sum + child.amountMinor, 0);
+  const invoice: VerifiedTripInvoice = { id: 'in_syntheticCard', object: 'invoice', livemode: false, currency: 'usd', customer: 'cus_syntheticCard', customer_email: fx.parent.email,
+    status: 'open', collection_method: 'send_invoice', amount_due: total, amount_paid: 0, amount_remaining: total, amount_paid_off_stripe: 0, total, starting_balance: 0,
+    hosted_invoice_url: 'https://invoice.stripe.com/i/synthetic', metadata: { fishing_workspace_id: fx.workspace, fishing_household_id: selected.householdId,
+      fishing_offer_id: selected.id, fishing_quote_id: selected.quoteId, fishing_order_id: orderId }, payments: [] };
+  await fx.trips.withFamilyPurchase(fx.parent.actor, selected.id, selected.quoteId, (_state, current, email, now) => {
+    current.cardOrder = { id: orderId, startedAt: now.toISOString(), emailBlind: blindEmail(email, fx.config.lookupKey) };
+    current.invoice = { id: invoice.id, url: invoice.hosted_invoice_url!, amountMinor: total, customerId: invoice.customer,
+      customerEmailBlind: blindEmail(email, fx.config.lookupKey), status: 'open', allPaymentsReconciled: false };
+    return { changed: true, value: null };
+  });
+  const grants: TripSettlementMailGrant[] = [], actorCommitted = vi.fn();
+  const trips = new IndividualTripStore(fx.store, fx.config, fx.tripConfig, fx.clock, { queueMail: true, onCommitted: actorCommitted, onSettlementCommitted: grant => grants.push(grant) });
+  const paid = (): VerifiedTripInvoice => ({ ...invoice, status: 'paid', amount_paid: total, amount_remaining: 0, payments: [{ id: 'inpay_syntheticCard', object: 'invoice_payment', invoice: invoice.id,
+    status: 'paid', amount_paid: total, currency: 'usd', livemode: false, payment: { type: 'payment_intent', payment_intent: 'pi_syntheticCard' }, status_transitions: { paid_at: Math.floor(fx.clock.now().getTime() / 1000) } }] });
+  const delivery = (grant = grants[0]!) => ({ store: bound, identity: fx.config, tripConfig: fx.tripConfig, clock: fx.clock, trips, settlementGrant: grant });
+  return { selected, invoice, paid, grants, trips, delivery, actorCommitted };
+}
+
+describe('request-bound verified card settlement mail', () => {
+  it('signed webhook queues one actual payment, never unpaid/replayed updates, without an owner session or historical drain', async () => {
+    const saved = await cardSettlement(), lookup = vi.fn(async () => saved.invoice), secret = 'synthetic-webhook-only';
+    const hook = new TripPurchaseWebhook(saved.trips, { lookup }, secret, 'acct_synthetic', false);
+    const raw = JSON.stringify({ id: 'evt_syntheticCard', type: 'invoice.paid', livemode: false, data: { object: { id: saved.invoice.id, object: 'invoice', metadata: saved.invoice.metadata } } });
+    const timestamp = Math.floor(fx.clock.now().getTime() / 1000);
+    const request = () => new Request(fx.origin + '/api/individual-trips/stripe-webhook', { method: 'POST', headers: { 'content-type': 'application/json',
+      'stripe-signature': `t=${timestamp},v1=${createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex')}` }, body: raw });
+    await hook.handle(request()); expect(saved.grants).toHaveLength(0);
+    expect((await jobs()).filter(row => row.kind === 'payment')).toHaveLength(0);
+    lookup.mockImplementation(async () => saved.paid());
+    await hook.handle(request()); await hook.handle(request());
+    expect(saved.grants).toHaveLength(1); expect(saved.actorCommitted).not.toHaveBeenCalled();
+    const [job] = await jobs(saved.grants[0]!.operationId), message = payload(job!);
+    expect(message.text).toContain('Actual payment received: $150.00'); expect(message.text).not.toContain('Private owner note');
+    expect(message.settlement).toMatchObject({ origin: 'verified-card-settlement-v1', accountId: fx.parent.actor.id, invoiceId: saved.invoice.id, kind: 'payment' });
+    const receipt = (await rows<{ reply: string }>('SELECT reply_ciphertext AS reply FROM ls_individual_trips.operations WHERE operation_id=$1', [saved.grants[0]!.operationId]))[0]!;
+    expect(JSON.parse(unseal(receipt.reply, `trip-operation:${fx.workspace}:${saved.grants[0]!.operationId}`, fx.config.keyring)).settlement).toEqual(message.settlement);
+    const before = (await fx.trips.read(fx.owner.actor)).offers[0]!, historical = (await jobs()).filter(row => row.id !== job!.id);
+    await fx.db.query('UPDATE ls_identity.sessions SET revoked_at=$1', [fx.clock.now()]);
+    const send = vi.fn(async () => ({ providerId: 'synthetic-card-receipt' }));
+    expect(await deliverTripOperationalMail(saved.delivery(), saved.grants[0]!.operationId, mailEnv(), admission(), transport(send))).toEqual([expect.objectContaining({ state: 'sent', kind: 'payment', deliveryRecordState: 'not_applicable' })]);
+    expect(send).toHaveBeenCalledTimes(1); expect(send.mock.calls[0]).toBeDefined();
+    expect((await jobs()).filter(row => row.id !== job!.id).map(row => [row.id, row.state])).toEqual(historical.map(row => [row.id, row.state]));
+    // No offer delivery command or clock is permitted by the provider grant.
+    expect(before.paymentDeadline).not.toBeNull();
+    await deliverTripOperationalMail(saved.delivery(), saved.grants[0]!.operationId, mailEnv(), admission(), transport(send)); expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a newly finalized cancellation on verified closure, once, without inventing a payment', async () => {
+    const saved = await cardSettlement();
+    await execute(fx.parent.actor, { type: 'booking.cancel', offerId: saved.selected.id, childIds: saved.selected.children.map(child => child.childId), reason: 'parent' });
+    expect((await fx.trips.read(fx.parent.actor)).offers[0]!.children[0]!.cancellationFinalizedAt).toBeNull();
+    await saved.trips.settlePurchase({ ...saved.invoice, status: 'void' });
+    await saved.trips.settlePurchase({ ...saved.invoice, status: 'void' });
+    expect(saved.grants).toHaveLength(1);
+    const [job] = await jobs(saved.grants[0]!.operationId); expect(job!.kind).toBe('cancellation');
+    expect(payload(job!).text).toContain('credit restored: $0.00');
+    expect(payload(job!).text).toContain('cancellation finalized');
+    expect((await fx.trips.read(fx.parent.actor)).receipts).toHaveLength(0);
+    const send = vi.fn(async () => ({ providerId: 'synthetic-closure' }));
+    expect(await deliverTripOperationalMail(saved.delivery(), saved.grants[0]!.operationId, mailEnv(), admission(), transport(send))).toEqual([expect.objectContaining({ state: 'sent', kind: 'cancellation' })]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits separate exact jobs for payment and cancellation finalized in the same settlement', async () => {
+    const saved = await cardSettlement(), paid = saved.paid();
+    fx.time.now = new Date(fx.clock.now().getTime() + 2000);
+    await execute(fx.parent.actor, { type: 'booking.cancel', offerId: saved.selected.id, childIds: saved.selected.children.map(child => child.childId), reason: 'parent' });
+    await saved.trips.settlePurchase(paid); await saved.trips.settlePurchase(paid);
+    expect(saved.grants).toHaveLength(2);
+    const queued = await Promise.all(saved.grants.map(grant => jobs(grant.operationId)));
+    expect(queued.flat().map(row => row.kind).sort()).toEqual(['cancellation', 'payment']);
+    expect((await fx.trips.read(fx.parent.actor)).creditLedger).toEqual([expect.objectContaining({ amountMinor: 15000 })]);
+  });
+
+  it.each(['membership', 'account', 'email', 'consent'] as const)('rechecks fresh %s eligibility before provider delivery', async change => {
+    const saved = await cardSettlement(); await saved.trips.settlePurchase(saved.paid());
+    if (change === 'membership') await fx.db.query("UPDATE ls_individual_trips.memberships SET state='revoked',revoked_at=$2 WHERE account_id=$1", [fx.parent.actor.id, fx.clock.now()]);
+    if (change === 'account') await fx.db.query("UPDATE ls_identity.accounts SET state='revoked' WHERE id=$1", [fx.parent.actor.id]);
+    if (change === 'email') await fx.db.query('UPDATE ls_identity.accounts SET email_blind=$2 WHERE id=$1', [fx.parent.actor.id, 'b'.repeat(64)]);
+    if (change === 'consent') await execute(fx.parent.actor, { type: 'household.update', profile: { ...profile, contactConsent: false } });
+    const send = vi.fn(async () => ({ providerId: 'never' }));
+    expect(await deliverTripOperationalMail(saved.delivery(), saved.grants[0]!.operationId, mailEnv(), admission(), transport(send))).toEqual([expect.objectContaining({ state: 'canceled' })]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('rejects tampered, stale, wrong operation, wrong target or absent admission grants without touching queued jobs', async () => {
+    const saved = await cardSettlement(); await saved.trips.settlePurchase(saved.paid());
+    const grant = saved.grants[0]!, send = vi.fn(async () => ({ providerId: 'never' }));
+    expect(await deliverTripOperationalMail(saved.delivery({ ...grant, token: grant.token.slice(0, -4) + 'AAAA' }), grant.operationId, mailEnv(), admission(), transport(send))).toEqual([]);
+    expect(await deliverTripOperationalMail(saved.delivery(), randomUUID(), mailEnv(), admission(), transport(send))).toEqual([]);
+    expect(await deliverTripOperationalMail(saved.delivery(), grant.operationId, mailEnv(), { ...admission(), databaseUrl: 'postgresql://other.invalid/not-connected' }, transport(send))).toEqual([]);
+    expect(await deliverTripOperationalMail(saved.delivery(), grant.operationId, mailEnv(), null, transport(send))).toEqual([]);
+    fx.time.now = new Date(fx.clock.now().getTime() + 300001);
+    expect(await deliverTripOperationalMail(saved.delivery(), grant.operationId, mailEnv(), admission(), transport(send))).toEqual([]);
+    expect((await jobs(grant.operationId))[0]!.state).toBe('queued'); expect(send).not.toHaveBeenCalled();
+  });
+
+  it('does not queue mail to an already revoked member, while retaining the genuine provider receipt', async () => {
+    const saved = await cardSettlement();
+    await fx.db.query("UPDATE ls_individual_trips.memberships SET state='revoked',revoked_at=$2 WHERE account_id=$1", [fx.parent.actor.id, fx.clock.now()]);
+    await saved.trips.settlePurchase(saved.paid());
+    expect(saved.grants).toHaveLength(0);
+    expect((await jobs()).filter(row => row.kind === 'payment')).toHaveLength(0);
+    expect((await fx.trips.read(fx.owner.actor)).receipts).toEqual([expect.objectContaining({ source: 'stripe', amountMinor: 15000 })]);
+  });
+
+  it('rechecks native revocation immediately before the external send', async () => {
+    const saved = await cardSettlement(); await saved.trips.settlePurchase(saved.paid());
+    const send = vi.fn(async () => ({ providerId: 'never' }));
+    const factory: TripOperationalTransportFactory = before => ({ nonIdempotent: true, send: async message => {
+      await fx.db.query("UPDATE ls_individual_trips.memberships SET state='revoked',revoked_at=$2 WHERE account_id=$1", [fx.parent.actor.id, fx.clock.now()]);
+      await before(message); return send();
+    } });
+    expect(await deliverTripOperationalMail(saved.delivery(), saved.grants[0]!.operationId, mailEnv(), admission(), factory)).toEqual([expect.objectContaining({ state: 'failed' })]);
+    expect(send).not.toHaveBeenCalled(); expect((await jobs(saved.grants[0]!.operationId))[0]!.send_started_at).toBeNull();
+  });
+
+  it('rolls back settlement, operation and callback together when queue insertion fails', async () => {
+    const saved = await cardSettlement(), before = await fx.trips.read(fx.parent.actor), committed = vi.fn();
+    const failing: IdentityStore = { transaction: work => fx.store.transaction(tx => work({ query: async <T extends object>(sql: string, values: readonly unknown[] = []) => {
+      if (sql.includes('INSERT INTO ls_individual_trips.operational_mail')) throw Error('synthetic queue unavailable'); return tx.query<T>(sql, values);
+    } })) };
+    const trips = new IndividualTripStore(failing, fx.config, fx.tripConfig, fx.clock, { queueMail: true, onSettlementCommitted: committed });
+    const count = (await rows('SELECT operation_id FROM ls_individual_trips.operations')).length;
+    await expect(trips.settlePurchase(saved.paid())).rejects.toThrow('synthetic queue unavailable');
+    expect(await fx.trips.read(fx.parent.actor)).toEqual(before); expect(committed).not.toHaveBeenCalled();
+    expect(await rows('SELECT operation_id FROM ls_individual_trips.operations')).toHaveLength(count);
+    await saved.trips.settlePurchase(saved.paid()); expect(saved.grants).toHaveLength(1);
+  });
+
+  it('keeps an uncertain provider delivery terminal and never retries', async () => {
+    const saved = await cardSettlement(); await saved.trips.settlePurchase(saved.paid());
+    const send = vi.fn(async () => { throw Error('synthetic provider timeout'); }), grant = saved.grants[0]!;
+    expect(await deliverTripOperationalMail(saved.delivery(), grant.operationId, mailEnv(), admission(), transport(send))).toEqual([expect.objectContaining({ state: 'unknown' })]);
+    await deliverTripOperationalMail(saved.delivery(), grant.operationId, mailEnv(), admission(), transport(send));
+    await saved.trips.settlePurchase(saved.paid());
+    expect(send).toHaveBeenCalledTimes(1); expect(saved.grants).toHaveLength(1);
+  });
+});
 
 describe('native operational mail queue', () => {
   it('the actual queueMail-enabled store commits one request/job together, then replays without another callback or job', async () => {

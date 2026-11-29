@@ -14,30 +14,35 @@ export function cardOrderPayable(offer: TripOffer, now: Date): boolean {
 
 export function buildInvoiceOrder(state: TripState, offer: TripOffer, workspaceId: string, email: string): TripInvoiceOrder {
   if (!offer.cardOrder || !offer.paymentDeadline) throw new AppError('CONFLICT');
+  const base = {id:offer.cardOrder.id, workspaceId, householdId:offer.householdId, offerId:offer.id, quoteId:offer.quoteId, dueAt:offer.paymentDeadline};
+  if (offer.cardOrder.selection) return {...base, ...structuredClone(offer.cardOrder.selection)};
   const trip = offer.snapshot.kind === 'keys' ? 'Florida Keys fishing trip' : 'Local fishing trip';
   const lines = offer.children.flatMap((child, index) => {
     if (child.status === 'cancelled') return [];
     const allocated = state.allocations.filter(row => row.offerId === offer.id && row.childId === child.childId)
       .reduce((total, row) => total + row.amountMinor, 0);
     const amountMinor = Math.max(0, child.amountMinor - allocated);
-    const description = trip + ' · ' + offer.snapshot.date + ' · ' + (index ? 'Sibling ' + (index + 1) : 'First child') + (allocated ? ' (remaining balance)' : '');
+    const fare = child.fareTier === 'first' ? 'First child' : child.fareTier === 'sibling' ? 'Sibling fare' : 'Child ' + (index + 1);
+    const description = trip + ' · ' + offer.snapshot.date + ' · ' + fare + (allocated ? ' (remaining balance)' : '');
     return amountMinor ? [{ description, amountMinor }] : [];
   });
   if (!lines.length || lines.reduce((total, line) => total + line.amountMinor, 0) !== dueMinor(state, offer)) throw new AppError('CONFLICT');
-  return { id: offer.cardOrder.id, workspaceId, householdId: offer.householdId, offerId: offer.id, quoteId: offer.quoteId,
-    email, dueAt: offer.paymentDeadline, lines };
+  return {...base, email, lines};
 }
 
-export function attachPurchaseInvoice(state: TripState, offer: TripOffer, invoice: VerifiedTripInvoice, workspaceId: string, emailBlind: string) {
+export function attachPurchaseInvoice(state: TripState, offer: TripOffer, invoice: VerifiedTripInvoice, workspaceId: string, emailBlind: string, recovery = false) {
   verifyInvoiceBinding(invoice, offer, workspaceId);
-  if (!offer.cardOrder || offer.cardOrder.emailBlind !== emailBlind || !invoice.hosted_invoice_url
-    || invoice.status !== 'open' || invoice.amount_paid !== 0 || invoice.amount_due !== dueMinor(state, offer)
+  const order = offer.cardOrder, total = order?.selection?.lines.reduce((sum, line) => sum + line.amountMinor, 0) ?? dueMinor(state,offer);
+  if (!order || order.emailBlind !== emailBlind || invoice.metadata.fishing_order_id !== order.id ||
+    (order.providerCustomerId && order.providerCustomerId !== invoice.customer) || (order.providerInvoiceId && order.providerInvoiceId !== invoice.id)
+    || (recovery ? invoice.status === 'draft' : (invoice.status !== 'open' || invoice.amount_paid !== 0))
+    || (!invoice.hosted_invoice_url && invoice.status === 'open') || invoice.amount_due !== total
     || state.offers.some(other => other.id !== offer.id && other.invoice?.id === invoice.id)) throw new AppError('CONFLICT');
-  const url = new URL(invoice.hosted_invoice_url);
-  if (url.protocol !== 'https:' || url.hostname !== 'invoice.stripe.com' || url.username || url.password || url.port || url.hash) throw new AppError('CONFLICT');
+  const url = invoice.hosted_invoice_url ? new URL(invoice.hosted_invoice_url) : null;
+  if (url && (url.protocol !== 'https:' || url.hostname !== 'invoice.stripe.com' || url.username || url.password || url.port || url.hash)) throw new AppError('CONFLICT');
   if (offer.invoice && offer.invoice.id !== invoice.id) throw new AppError('CONFLICT');
   if (offer.invoice) return false;
-  offer.invoice = { id: invoice.id, url: url.href, amountMinor: invoice.amount_due, customerId: invoice.customer,
+  offer.invoice = { id: invoice.id, url: url?.href ?? '', amountMinor: invoice.amount_due, verifiedRemainingMinor:invoice.amount_remaining, customerId: invoice.customer,
     customerEmailBlind: emailBlind, status: 'open', allPaymentsReconciled: false };
   return true;
 }
@@ -55,5 +60,11 @@ export function settlePurchaseInvoice(state: TripState, offer: TripOffer, invoic
     return { id: payment.id, amountMinor: payment.amount_paid, receivedAt: new Date(payment.status_transitions.paid_at * 1000).toISOString() };
   });
   if (payments.reduce((total, payment) => total + payment.amountMinor, 0) !== invoice.amount_paid) throw new AppError('CONFLICT');
-  return settleCardPayments(state, offer, payments, invoice.status, context);
+  const changed = settleCardPayments(state, offer, payments, invoice.status, context);
+  const previous = offer.invoice.verifiedRemainingMinor ?? offer.invoice.amountMinor;
+  if (invoice.amount_remaining < previous) {
+    offer.invoice.verifiedRemainingMinor = invoice.amount_remaining;
+    return true;
+  }
+  return changed;
 }

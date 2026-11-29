@@ -45,16 +45,18 @@ export type TripDepartureInput = {
   mediaGroup: 'yes' | 'no'; equipment: string; water: string;
 };
 export type TripDeparture = TripDepartureInput & { id: string; revision: number; timeZone: typeof TRIP_TIME_ZONE; status: 'draft' | 'confirmed' | 'completed' | 'cancelled'; attendance: { childId: string; present: boolean; recordedAt: string }[] };
-export type TripQuoteChild = { childId: string; childName: string; requestGroupIds: string[]; requestGroupSelections: { id: string; selection: 'all' | 'any' }[]; amountMinor: number; status: 'held' | 'confirmed' | 'cancelled' | 'reconciliation_required'; cancellationReceivedAt: string | null; cancellationReason: 'parent' | 'owner' | null; cancellationFinalizedAt: string | null; creditRestoredMinor: number };
+export type TripQuoteChild = { childId: string; childName: string; requestGroupIds: string[]; requestGroupSelections: { id: string; selection: 'all' | 'any' }[]; amountMinor: number; fareTier?: 'first' | 'sibling'; status: 'held' | 'confirmed' | 'cancelled' | 'reconciliation_required'; cancellationReceivedAt: string | null; cancellationReason: 'parent' | 'owner' | null; cancellationFinalizedAt: string | null; creditRestoredMinor: number };
 export type TripOffer = {
   id: string; quoteId: string; householdId: string; departureId: string; priceVersion: number;
   snapshot: { kind: TripKind; date: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string; equipment: string; water: string; mediaGroup: 'yes' | 'no'; termsVersion: typeof TRIP_VERSION };
   children: TripQuoteChild[]; deliveryState: 'pending_delivery' | 'sent' | 'unknown' | 'cancelled';
   preparedAt: string; sentAt: string | null; paymentDeadline: string | null; acceptedAt: string | null;
   status: 'pending_delivery' | 'offered' | 'accepted' | 'partially_paid' | 'confirmed' | 'reconciliation_required' | 'expired' | 'cancelled';
-  invoice: { id: string; url: string; amountMinor: number; customerId:string;customerEmailBlind:string;status: 'open' | 'paid' | 'void' | 'uncollectible' | 'unknown'; allPaymentsReconciled: boolean } | null;
+  invoice: { id: string; url: string; amountMinor: number; verifiedRemainingMinor?:number; customerId:string;customerEmailBlind:string;status: 'open' | 'paid' | 'void' | 'uncollectible' | 'unknown'; allPaymentsReconciled: boolean } | null;
   paymentUnknown: boolean; expirationRequestedAt: string | null; ownerNote: string;
-  cardOrder?: { id: string; startedAt: string; emailBlind: string; sendingAt?: string; sentAt?: string };
+  cardOrder?: { id: string; startedAt: string; emailBlind: string; sendingAt?: string; sentAt?: string;
+    journalVersion?: 1; providerCustomerId?: string; providerInvoiceId?: string;
+    selection?: { email: string; lines: { description: string; amountMinor: number }[] } };
   exceptions: { at: string; actorAccountId: string; childIds: string[]; grantCredit: boolean; note: string }[];
 };
 export type TripReceipt = { id: string; householdId: string; offerId: string; source: 'cash' | 'stripe'; paymentKey: string; amountMinor: number; unappliedMinor: number; receivedAt: string; providerEvents: string[]; resolution: 'allocated' | 'reconciliation_required'; creditResolutions?:{id:string;amountMinor:number;ownerAccountId:string;note:string;at:string}[] };

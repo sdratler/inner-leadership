@@ -11,6 +11,7 @@ import { TRIP_TIME_ZONE, TRIP_VERSION, type TripCommand, type TripHousehold, typ
 import type { TripRuntimeConfig } from './config.ts';
 import { applyTripCommand, householdCreditMinor } from './engine.ts';
 import type { IndividualTripStore } from './store.ts';
+import { verifyInvoiceBinding, type VerifiedTripInvoice } from './invoice-provider.ts';
 
 export const TRIP_OPERATIONAL_MAIL_VERSION = 'fishing-trip-operational-mail-v1';
 type Kind = 'request_saved' | 'request_withdrawn' | 'seasonal_saved' | 'seasonal_withdrawn' | 'offer' | 'payment' | 'confirmation' | 'cancellation' | 'credit';
@@ -20,6 +21,18 @@ export interface TripOperationalMailRuntime extends QueueRuntime {
   store: IdentityStore; actor: Actor;
   trips: Pick<IndividualTripStore, 'read' | 'executeInternal'>;
 }
+export interface TripSettlementMailEvent {
+  origin: 'verified-card-settlement-v1'; workspaceId: string; appOrigin: string; operationId: string;
+  accountId: string; householdId: string; offerId: string; invoiceId: string;
+  kind: 'payment' | 'cancellation'; receiptId: string | null; childIds: string[]; eventKey: string; at: string;
+}
+/** Server-only, sealed authority for one newly committed job; never a session. */
+export interface TripSettlementMailGrant { operationId: string; token: string; }
+export interface TripSettlementOperationalMailRuntime extends QueueRuntime {
+  store: IdentityStore; settlementGrant: TripSettlementMailGrant;
+  trips: Pick<IndividualTripStore, 'assertSettlementMail'>;
+}
+type DeliveryRuntime = TripOperationalMailRuntime | TripSettlementOperationalMailRuntime;
 export interface TripOperationalMailAdmission {
   purpose: typeof TRIP_OPERATIONAL_MAIL_VERSION; workspaceId: string; origin: string; databaseUrl: string;
 }
@@ -27,7 +40,7 @@ export type TripOperationalTransportFactory = (beforeMessageSend: (message: Auth
 export interface TripOperationalMailResult { id: string; kind: Kind; state: TripOperationalMailState; deliveryRecordState: string; }
 type Env = Readonly<Record<string, string | undefined>>;
 interface Recipient { emailCiphertext: string; emailBlind: string; locale: Locale; }
-interface Payload { version: typeof TRIP_OPERATIONAL_MAIL_VERSION; recipient: string; emailBlind: string; locale: Locale; subject: string; text: string; quoteDigest: string | null; }
+interface Payload { version: typeof TRIP_OPERATIONAL_MAIL_VERSION; recipient: string; emailBlind: string; locale: Locale; subject: string; text: string; quoteDigest: string | null; settlement?: TripSettlementMailEvent; }
 interface Job {
   id: string; actorId: string; householdId: string; recipientId: string; kind: Kind; offerId: string | null;
   ciphertext: string; state: TripOperationalMailState; deliveryOperationId: string; deliveryRecordState: string;
@@ -53,7 +66,7 @@ function displayTime(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === 'he' ? 'he-IL' : 'en-US', { timeZone: TRIP_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 function amount(minor: number, locale: Locale) { return new Intl.NumberFormat(locale === 'he' ? 'he-IL' : 'en-US', { style: 'currency', currency: 'USD' }).format(minor / 100); }
-function content(kind: Kind, state: TripState, household: TripHousehold, offer: TripOffer | undefined, command: TripCommand,
+function content(kind: Kind, state: TripState, household: TripHousehold, offer: TripOffer | undefined, command: TripCommand | null,
   reply: TripReply, locale: Locale, runtime: QueueRuntime): { subject: string; text: string } {
   const t = (en: string, he: string) => locale === 'he' ? he : en;
   const titles: Record<Kind, string> = {
@@ -100,7 +113,7 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
       lines.push(t('A payment record alone does not confirm every child; check each child’s saved status in your dashboard.', 'תיעוד תשלום לבדו אינו מאשר כל ילד; בדקו את המצב השמור של כל ילד בסביבה הפרטית.'));
     }
     if (kind === 'cancellation' || kind === 'credit') lines.push(...offer.children.filter(child => child.cancellationReceivedAt).map(child =>
-      `${child.childName}: ${t('cancellation received', 'בקשת ביטול התקבלה')} ${displayTime(child.cancellationReceivedAt!, locale)} · ${t('credit restored', 'זיכוי שהוחזר')}: ${amount(child.creditRestoredMinor, locale)}`));
+      `${child.childName}: ${t('cancellation received', 'בקשת ביטול התקבלה')} ${displayTime(child.cancellationReceivedAt!, locale)} · ${child.cancellationFinalizedAt ? t('cancellation finalized', 'הביטול הושלם') + ' ' + displayTime(child.cancellationFinalizedAt, locale) : t('finalization pending', 'השלמת הביטול בהמתנה')} · ${t('credit restored', 'זיכוי שהוחזר')}: ${amount(child.creditRestoredMinor, locale)}`));
     lines.push('', t('At least 24 hours before departure, eligible parent cancellation restores the value allocated to the child as household dollar credit. No voluntary cash refund; other cases require review.', 'בביטול הורה מזכה לפחות 24 שעות לפני היציאה, הסכום ששויך לילד מוחזר כזיכוי דולרי למשק הבית. אין החזר כספי מרצון; מקרים אחרים מחייבים בדיקה.'));
   }
   if (kind === 'credit' || kind === 'cancellation' || kind === 'payment') lines.push(t('Saved household dollar credit balance', 'יתרת זיכוי דולרית שנשמרה למשק הבית') + ': ' + amount(householdCreditMinor(state, household.id), locale));
@@ -158,26 +171,96 @@ export async function queueTripOperationalMail(tx: SqlSession, runtime: QueueRun
   }
 }
 
-function admitted(runtime: TripOperationalMailRuntime, env: Env, admission: TripOperationalMailAdmission | null) {
+/** Called only by the locked, verified invoice settlement transaction. The
+ * account FK identifies the actual recipient principal, not a logged-in actor.
+ * Durable receipts explicitly retain the provider origin and exact event. */
+export async function queueTripSettlementMail(tx: SqlSession, runtime: QueueRuntime, state: TripState, offer: TripOffer,
+  invoice: VerifiedTripInvoice, receiptIds: string[], finalizedChildIds: string[]): Promise<TripSettlementMailGrant[]> {
+  scope(runtime); verifyInvoiceBinding(invoice, offer, runtime.identity.workspaceId);
+  if (state.version !== TRIP_VERSION || offer.invoice?.id !== invoice.id || offer.cardOrder?.id !== invoice.metadata.fishing_order_id) throw new AppError('FORBIDDEN');
+  const household = state.households.find(row => row.id === offer.householdId);
+  if (!household) throw new AppError('UNAVAILABLE');
+  const events: { kind: 'payment' | 'cancellation'; receiptId: string | null; childIds: string[]; key: string }[] = [];
+  for (const receiptId of receiptIds) {
+    const receipt = state.receipts.find(row => row.id === receiptId && row.offerId === offer.id && row.householdId === household.id && row.source === 'stripe');
+    if (!receipt || !invoice.payments.some(row => row.status === 'paid' && receipt.paymentKey === 'stripe:stripe:' + row.id && row.amount_paid === receipt.amountMinor)) throw new AppError('FORBIDDEN');
+    events.push({ kind: 'payment', receiptId, childIds: [], key: 'payment:' + receiptId });
+  }
+  if (finalizedChildIds.length) {
+    const children = [...new Set(finalizedChildIds)].sort().map(id => offer.children.find(child => child.childId === id));
+    if (!offer.invoice.allPaymentsReconciled || !['paid', 'void'].includes(offer.invoice.status) || children.some(child => !child?.cancellationFinalizedAt)) throw new AppError('FORBIDDEN');
+    const key = createHmac('sha256', runtime.identity.lookupKey).update(JSON.stringify({ invoice: invoice.id, children: children.map(child => [child!.childId, child!.cancellationFinalizedAt]) })).digest('hex');
+    events.push({ kind: 'cancellation', receiptId: null, childIds: children.map(child => child!.childId), key: 'settlement-cancellation:' + key });
+  }
+  const grants: TripSettlementMailGrant[] = [];
+  for (const event of events) {
+    const hash = createHmac('sha256', runtime.identity.lookupKey).update(JSON.stringify({ purpose: 'trip-settlement-operation-v1', workspace: runtime.identity.workspaceId, offerId: offer.id, key: event.key })).digest('hex');
+    const operationId = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`;
+    const proof: TripSettlementMailEvent = { origin: 'verified-card-settlement-v1', workspaceId: runtime.identity.workspaceId, appOrigin: runtime.identity.origin,
+      operationId, accountId: household.ownerAccountId, householdId: household.id, offerId: offer.id, invoiceId: invoice.id,
+      kind: event.kind, receiptId: event.receiptId, childIds: event.childIds, eventKey: event.key, at: runtime.clock.now().toISOString() };
+    const requestDigest = createHmac('sha256', runtime.identity.lookupKey).update(JSON.stringify(proof)).digest('hex');
+    const reply = { revision: state.revision, status: 'provider_settled', householdId: household.id, offerId: offer.id, ...(event.receiptId ? { receiptId: event.receiptId } : {}), settlement: proof };
+    const inserted = await tx.query(`INSERT INTO ls_individual_trips.operations(workspace_id,operation_id,actor_account_id,request_digest,reply_ciphertext,created_at)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING operation_id`, [runtime.identity.workspaceId, operationId, household.ownerAccountId, requestDigest,
+      seal(JSON.stringify(reply), `trip-operation:${runtime.identity.workspaceId}:${operationId}`, runtime.identity.keyring), runtime.clock.now()]);
+    if (!inserted.length || !household.profile.contactConsent) continue;
+    const recipient = await one<Recipient>(tx, recipientSql, [runtime.identity.workspaceId, household.ownerAccountId, household.id]);
+    if (!recipient) continue;
+    const id = randomUUID(), payload: Payload = { version: TRIP_OPERATIONAL_MAIL_VERSION, recipient: canonicalEmail(unseal(recipient.emailCiphertext,
+      `email:${runtime.identity.workspaceId}:${household.ownerAccountId}`, runtime.identity.keyring)), emailBlind: recipient.emailBlind, locale: recipient.locale,
+      ...content(event.kind, state, household, offer, null, reply, recipient.locale, runtime), quoteDigest: digest(offer, runtime.identity), settlement: proof };
+    const queued = await tx.query(`INSERT INTO ls_individual_trips.operational_mail
+      (id,workspace_id,operation_id,actor_account_id,household_id,recipient_account_id,kind,version,offer_id,payload_ciphertext,state,delivery_operation_id,delivery_record_state,created_at,reason,event_key)
+      VALUES($1,$2,$3,$4,$5,$4,$6,$7,$8,$9,$10,$11,'not_applicable',$12,$13,$14) ON CONFLICT DO NOTHING RETURNING id`,
+      [id, runtime.identity.workspaceId, operationId, household.ownerAccountId, household.id, event.kind, TRIP_OPERATIONAL_MAIL_VERSION, offer.id,
+        seal(JSON.stringify(payload), `trip-mail:${runtime.identity.workspaceId}:${id}`, runtime.identity.keyring), payload.text.length > 4700 ? 'held' : 'queued', randomUUID(),
+        runtime.clock.now(), payload.text.length > 4700 ? 'message_size_requires_review' : null, event.key]);
+    if (queued.length && payload.text.length <= 4700) grants.push({ operationId, token: seal(JSON.stringify({ ...proof, jobId: id }), `trip-settlement-delivery:${runtime.identity.workspaceId}:${operationId}`, runtime.identity.keyring) });
+  }
+  return grants;
+}
+
+function settlementAuthority(runtime: TripSettlementOperationalMailRuntime, operationId: string): TripSettlementMailEvent & { jobId: string } {
+  const value = JSON.parse(unseal(runtime.settlementGrant.token, `trip-settlement-delivery:${runtime.identity.workspaceId}:${operationId}`, runtime.identity.keyring)) as TripSettlementMailEvent & { jobId: string };
+  const age = runtime.clock.now().getTime() - Date.parse(value.at);
+  if (runtime.settlementGrant.operationId !== operationId || value.operationId !== operationId || value.origin !== 'verified-card-settlement-v1' ||
+    value.workspaceId !== runtime.identity.workspaceId || value.appOrigin !== runtime.identity.origin || !UUID.test(value.jobId) || !UUID.test(value.accountId) ||
+    !['payment', 'cancellation'].includes(value.kind) || !Number.isFinite(age) || age < 0 || age > 5 * 60_000) throw new AppError('FORBIDDEN');
+  return value;
+}
+
+function admitted(runtime: DeliveryRuntime, env: Env, admission: TripOperationalMailAdmission | null) {
   if (!admission || admission.purpose !== TRIP_OPERATIONAL_MAIL_VERSION || !runtime.identity.enabled ||
       runtime.identity.workspaceId !== runtime.tripConfig.workspaceId || runtime.identity.origin !== runtime.tripConfig.origin ||
       admission.workspaceId !== runtime.identity.workspaceId || admission.origin !== runtime.identity.origin ||
-      runtime.actor.workspaceId !== runtime.identity.workspaceId ||
+      ('actor' in runtime && runtime.actor.workspaceId !== runtime.identity.workspaceId) ||
       env.LS_INDIVIDUAL_TRIPS_ENABLED !== 'true' || env.LS_INDIVIDUAL_TRIPS_OPERATIONAL_EMAIL_ENABLED !== 'true' ||
       env.LS_INDIVIDUAL_TRIPS_WORKSPACE_ID !== runtime.tripConfig.workspaceId || env.LS_INDIVIDUAL_TRIPS_OWNER_ACCOUNT_ID !== runtime.tripConfig.ownerAccountId ||
       env.LS_AUTH_EMAIL_ENABLED !== 'true' || env.LS_AUTH_EMAIL_PROVIDER !== 'gmail' || !admission.databaseUrl || env.LS_DATABASE_URL !== admission.databaseUrl) return null;
   return runtime.store.bindDatabaseTarget?.(admission.databaseUrl) ?? null;
 }
-async function eligibility(tx: SqlSession, runtime: TripOperationalMailRuntime, job: Job, payload: Payload) {
-  if (runtime.actor.id !== job.actorId) throw new AppError('FORBIDDEN');
-  const actor = await freshActor(tx, runtime.actor, runtime.clock.now());
-  if (!actor.emailVerifiedAt || actor.role !== 'parent' && !(actor.role === 'practitioner' && actor.id === runtime.tripConfig.ownerAccountId)) throw new AppError('FORBIDDEN');
-  if (actor.role === 'parent' && actor.id !== job.recipientId) throw new AppError('FORBIDDEN');
+async function eligibility(tx: SqlSession, runtime: DeliveryRuntime, job: Job, payload: Payload) {
+  if ('settlementGrant' in runtime) {
+    const { jobId, ...proof } = settlementAuthority(runtime, runtime.settlementGrant.operationId);
+    if (jobId !== job.id || job.kind !== proof.kind || job.offerId !== proof.offerId || job.householdId !== proof.householdId ||
+      job.actorId !== proof.accountId || job.recipientId !== proof.accountId || JSON.stringify(payload.settlement) !== JSON.stringify(proof)) throw new AppError('FORBIDDEN');
+    const operation = await one<{ reply: string; digest: string }>(tx, 'SELECT reply_ciphertext AS reply,request_digest AS digest FROM ls_individual_trips.operations WHERE workspace_id=$1 AND operation_id=$2 AND actor_account_id=$3', [runtime.identity.workspaceId, proof.operationId, proof.accountId]);
+    if (!operation || operation.digest !== createHmac('sha256', runtime.identity.lookupKey).update(JSON.stringify(proof)).digest('hex') ||
+      JSON.stringify(JSON.parse(unseal(operation.reply, `trip-operation:${runtime.identity.workspaceId}:${proof.operationId}`, runtime.identity.keyring)).settlement) !== JSON.stringify(proof)) throw new AppError('FORBIDDEN');
+    await runtime.trips.assertSettlementMail(tx, proof);
+  } else {
+    if (payload.settlement || runtime.actor.id !== job.actorId) throw new AppError('FORBIDDEN');
+    const actor = await freshActor(tx, runtime.actor, runtime.clock.now());
+    if (!actor.emailVerifiedAt || actor.role !== 'parent' && !(actor.role === 'practitioner' && actor.id === runtime.tripConfig.ownerAccountId)) throw new AppError('FORBIDDEN');
+    if (actor.role === 'parent' && actor.id !== job.recipientId) throw new AppError('FORBIDDEN');
+  }
   const recipient = await one<Recipient>(tx, recipientSql, [runtime.identity.workspaceId, job.recipientId, job.householdId]);
   if (!recipient || recipient.emailBlind !== payload.emailBlind || canonicalEmail(unseal(recipient.emailCiphertext,
     `email:${runtime.identity.workspaceId}:${job.recipientId}`, runtime.identity.keyring)) !== payload.recipient) throw new AppError('FORBIDDEN');
 }
-async function preflightOffer(runtime: TripOperationalMailRuntime, job: Job, payload: Payload, sentAt: string) {
+async function preflightOffer(runtime: DeliveryRuntime, job: Job, payload: Payload, sentAt: string) {
+  if ('settlementGrant' in runtime) { if (job.kind !== 'payment' && job.kind !== 'cancellation') throw new AppError('FORBIDDEN'); return; }
   const state = await runtime.trips.read(runtime.actor), household = state.households.find(row => row.id === job.householdId && row.ownerAccountId === job.recipientId);
   if (!household?.profile.contactConsent) throw new AppError('FORBIDDEN');
   if (job.kind !== 'offer') return;
@@ -192,11 +275,15 @@ async function preflightOffer(runtime: TripOperationalMailRuntime, job: Job, pay
 
 /** Dispatch only jobs belonging to the supplied newly accepted native operation.
  * It is intentionally not a queue worker or historical resend endpoint. */
-export async function deliverTripOperationalMail(runtime: TripOperationalMailRuntime, operationId: string, env: Env,
+export async function deliverTripOperationalMail(runtime: DeliveryRuntime, operationId: string, env: Env,
   admission: TripOperationalMailAdmission | null, createTransport?: TripOperationalTransportFactory): Promise<TripOperationalMailResult[]> {
   const store = UUID.test(operationId) ? admitted(runtime, env, admission) : null;
   if (!store) return [];
-  const jobs = await store.transaction(tx => tx.query<Job>(selectJobs + ' WHERE workspace_id=$1 AND operation_id=$2 AND version=$3 AND actor_account_id=$4 ORDER BY id', [runtime.identity.workspaceId, operationId, TRIP_OPERATIONAL_MAIL_VERSION, runtime.actor.id]));
+  let providerScope: ReturnType<typeof settlementAuthority> | null = null;
+  if ('settlementGrant' in runtime) { try { providerScope = settlementAuthority(runtime, operationId); } catch { return []; } }
+  const accountId = 'actor' in runtime ? runtime.actor.id : providerScope!.accountId;
+  const jobs = await store.transaction(tx => tx.query<Job>(selectJobs + ' WHERE workspace_id=$1 AND operation_id=$2 AND version=$3 AND actor_account_id=$4' + (providerScope ? ' AND id=$5' : '') + ' ORDER BY id',
+    [runtime.identity.workspaceId, operationId, TRIP_OPERATIONAL_MAIL_VERSION, accountId, ...(providerScope ? [providerScope.jobId] : [])]));
   const results: TripOperationalMailResult[] = [];
   for (const job of jobs) {
     const result = () => ({ id: job.id, kind: job.kind, state: job.state, deliveryRecordState: job.deliveryRecordState });
@@ -249,7 +336,7 @@ export async function deliverTripOperationalMail(runtime: TripOperationalMailRun
       // cannot commit. Such a case needs reconciliation, never another email.
       await store.transaction(tx => tx.query("UPDATE ls_individual_trips.operational_mail SET state='sent',sent_at=$3,provider_id=$4,reason=NULL,completed_at=$5 WHERE workspace_id=$1 AND id=$2 AND state='unknown'", [runtime.identity.workspaceId, job.id, sentAt, sent.providerId, runtime.clock.now()]));
       job.state = 'sent';
-      if (job.kind === 'offer') {
+      if (job.kind === 'offer' && 'actor' in runtime) {
         try {
           const current = await runtime.trips.read(runtime.actor), offer = current.offers.find(row => row.id === job.offerId);
           if (!offer || digest(offer, runtime.identity) !== payload.quoteDigest) throw new AppError('CONFLICT');
@@ -272,7 +359,7 @@ export async function deliverTripOperationalMail(runtime: TripOperationalMailRun
       job.state = attempted ? 'unknown' : 'failed';
       // A lost sent-receipt commit remains UNKNOWN. Never downgrade or replay.
       try { await store.transaction(tx => tx.query("UPDATE ls_individual_trips.operational_mail SET state=$3,reason=$4,completed_at=$5 WHERE workspace_id=$1 AND id=$2 AND state='unknown'", [runtime.identity.workspaceId, job.id, job.state, attempted ? 'provider_outcome_unknown' : 'not_sent', runtime.clock.now()])); } catch { job.state = 'unknown'; }
-      if (attempted && job.kind === 'offer') {
+      if (attempted && job.kind === 'offer' && 'actor' in runtime) {
         try {
           const current = await runtime.trips.read(runtime.actor), offer = current.offers.find(row => row.id === job.offerId);
           if (offer && offer.deliveryState !== 'sent') await runtime.trips.executeInternal(runtime.actor, { type: 'delivery.record_unknown',

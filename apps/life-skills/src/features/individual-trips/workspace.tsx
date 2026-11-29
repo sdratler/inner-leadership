@@ -162,7 +162,9 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
       if (request.preauth) {
         setSubmitted(true);
       } else {
-        try { await reload(); setMessage(t('Saved and reloaded from your account.', 'נשמר ונטען מחדש מהחשבון.')); }
+        try { await reload(); setMessage(body.data?.status === 'draft_review' ? t('Stripe has an unfinished draft. Review the linked draft, then check the order again.', 'ב־Stripe קיימת טיוטה. בדקו את הטיוטה המקושרת ולאחר מכן בדקו שוב את ההזמנה.') :
+          body.data?.status === 'closed_empty' ? t('Stripe has no invoice for this order. The payment hold was released.', 'לא קיימת חשבונית ב־Stripe להזמנה זו. ההמתנה לתשלום שוחררה.') :
+          t('Saved and reloaded from your account.', 'נשמר ונטען מחדש מהחשבון.')); }
         catch { setMessage(t('The server accepted the save. Refresh to load its latest details before another change.', 'השרת קיבל את השמירה. רעננו כדי לטעון את הפרטים העדכניים לפני שינוי נוסף.')); setNeedsRefresh(true); }
       }
     } catch (error) { showError(error); }
@@ -177,7 +179,7 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
     await transmit({ url: '/api/individual-trips/owner-action', preauth: false, body: { ...action, operationId: crypto.randomUUID(), expectedRevision: state!.revision } });
   }
   const formProps = { disabled, onError: showError };
-  async function paymentAction(action: 'purchase' | 'refresh', offer: TripOffer, amountMinor?: number) {
+  async function paymentAction(action: 'purchase' | 'refresh' | 'recover', offer: TripOffer, amountMinor?: number) {
     if (disabled || pendingRef.current) return;
     await transmit({ url: '/api/individual-trips/payment', preauth: false, body: { action, offerId: offer.id,
       quoteId: offer.quoteId, ...(action === 'purchase' ? { expectedAmountMinor: amountMinor } : {}) } });
@@ -192,7 +194,10 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
 
   function offerCard(offer: TripOffer) {
     const family = state!.households.find(item => item.id === offer.householdId), credit = householdCreditMinor(state!, offer.householdId);
-    const allocated = state!.allocations.filter(item => item.offerId === offer.id).reduce((sum, item) => sum + item.amountMinor, 0);
+    const allocations = state!.allocations.filter(item => item.offerId === offer.id && !item.restoredAt &&
+      offer.children.some(child => child.childId === item.childId && child.status !== 'cancelled'));
+    const creditApplied = allocations.filter(item => item.source === 'credit').reduce((sum,item) => sum + item.amountMinor,0);
+    const paymentsReceived = allocations.filter(item => item.source === 'receipt').reduce((sum,item) => sum + item.amountMinor,0);
     let paymentUrl: string | null = null;
     if (offer.invoice) { try { const url = new URL(offer.invoice.url); if (url.protocol === 'https:' && ['invoice.stripe.com', 'pay.stripe.com'].includes(url.hostname) && !url.username && !url.password) paymentUrl = url.href; } catch { /* no unverified external payment link */ } }
     const activeChildren = offer.children.filter(child => child.status !== 'cancelled');
@@ -200,6 +205,7 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
     const due = activeChildren.reduce((sum, child) => sum + Math.max(0, child.amountMinor - state!.allocations.filter(item => item.offerId === offer.id && item.childId === child.childId).reduce((value, item) => value + item.amountMinor, 0)), 0);
     const payable = due > 0 && offer.paymentDeadline && Date.parse(offer.paymentDeadline) > Date.parse(snapshot!.observedAt) &&
       !offer.paymentUnknown && !offer.expirationRequestedAt && ['accepted','partially_paid'].includes(offer.status) && !activeChildren.some(child => child.cancellationReceivedAt);
+    const matchingBalance = !offer.invoice || due === (offer.invoice.verifiedRemainingMinor ?? offer.invoice.amountMinor);
     return <article key={offer.id} className={styles.offer}>
       <div className={styles.row}><div><p className={styles.eyebrow}>{kindName(offer.snapshot.kind)} · <bdi>{offer.snapshot.date}</bdi></p><h3>{mode === 'owner' ? family?.profile.guardianName : offer.snapshot.pickupHubLabel}</h3></div><Status value={offer.status} t={t} /></div>
       <dl className={styles.facts}><div><dt>{t('Pickup hub', 'נקודת איסוף')}</dt><dd>{offer.snapshot.pickupHubLabel}</dd></div><div><dt>{t('Leave → return · New York', 'יציאה ← חזרה · ניו יורק')}</dt><dd>{dateTime(offer.snapshot.departureAt)}<br />{dateTime(offer.snapshot.returnAt)}</dd></div>
@@ -208,18 +214,22 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
       <ul className={styles.cleanList}>{offer.children.map(child => <li key={child.childId} className={styles.childOffer}><div><strong>{child.childName}</strong> <bdi>{money(child.amountMinor)}</bdi><Status value={child.status} t={t} />{child.creditRestoredMinor > 0 && <small>{t('Credit restored', 'זיכוי שהוחזר')}: {money(child.creditRestoredMinor)}</small>}</div>
         {child.status !== 'cancelled' && !child.cancellationReceivedAt && <button className={styles.textButton} disabled={disabled} onClick={() => void command({ type: 'booking.cancel', offerId: offer.id, childIds: [child.childId], reason: mode === 'owner' ? 'owner' : 'parent' })}>{t('Request cancellation', 'בקשת ביטול')}</button>}
         {child.cancellationReceivedAt && <small>{t('Cancellation received', 'בקשת הביטול התקבלה')}: {dateTime(child.cancellationReceivedAt)}</small>}</li>)}</ul>
-      <div className={styles.summaryLine}><span>{t('Quoted total · active children', 'סכום ההצעה · ילדים פעילים')}</span><strong><bdi>{money(quoted)}</bdi></strong></div><div className={styles.summaryLine}><span>{t('Actual allocated payment', 'תשלום ששויך בפועל')}</span><strong><bdi>{money(allocated)}</bdi></strong></div><div className={styles.summaryLine}><span>{t('Remaining allocated amount due', 'יתרת סכום לתשלום')}</span><strong><bdi>{money(due)}</bdi></strong></div>
+      <div className={styles.summaryLine}><span>{t('Quoted total · active children', 'סכום ההצעה · ילדים פעילים')}</span><strong><bdi>{money(quoted)}</bdi></strong></div>
+      {creditApplied > 0 && <div className={styles.summaryLine}><span>{t('Household credit applied', 'זיכוי משפחתי שמומש')}</span><strong><bdi>{money(creditApplied)}</bdi></strong></div>}
+      <div className={styles.summaryLine}><span>{t('Payments received', 'תשלומים שהתקבלו')}</span><strong><bdi>{money(paymentsReceived)}</bdi></strong></div>
+      <div className={styles.summaryLine}><span>{t('Balance due', 'יתרה לתשלום')}</span><strong><bdi>{money(due)}</bdi></strong></div>
       <p className={styles.hint}>{t('Timely parent cancellation at least 24 hours before departure restores the paid value allocated to that child as household dollar credit. No voluntary cash refund. Other cancellation cases require review.', 'ביטול הורה לפחות 24 שעות לפני היציאה מחזיר את הסכום ששויך לילד כזיכוי דולרי למשק הבית. אין החזר כספי מרצון. מקרים אחרים מחייבים בדיקה.')}</p>
       <p className={styles.hint}>{t('Payment deadline', 'מועד אחרון לתשלום')}: <strong>{dateTime(offer.paymentDeadline)}</strong> · {t('Delivery', 'מסירה')}: <Status value={offer.deliveryState} t={t} /></p>
       {mode === 'parent' && offer.deliveryState === 'sent' && !offer.acceptedAt && activeChildren.length > 0 && <SaveForm {...formProps} label={t('Accept this exact offer', 'קבלת ההצעה הזאת')} onSave={() => command({ type: 'offer.accept', offerId: offer.id, quoteId: offer.quoteId, acceptedDate: offer.snapshot.date, pickupHubId: offer.snapshot.pickupHubId })}>
         <Check name="acceptOffer" required>{t('I accept the children, fares, date, pickup hub, schedule and cancellation terms shown above. Acceptance alone is not payment.', 'אני מקבל/ת את פרטי הילדים, המחירים, התאריך, נקודת האיסוף, הזמנים ותנאי הביטול המוצגים. קבלת ההצעה לבדה אינה תשלום.')}</Check></SaveForm>}
       {mode === 'parent' && offer.acceptedAt && activeChildren.length > 0 && <div className={styles.actions}>
-        {payable && snapshot!.capabilities.cardPurchase && (!offer.invoice || (offer.cardOrder && !offer.cardOrder.sentAt)) &&
+        {payable && matchingBalance && snapshot!.capabilities.cardPurchase && (!offer.invoice || (offer.cardOrder && !offer.cardOrder.sentAt)) &&
           <button type="button" className={styles.primary} disabled={disabled} onClick={() => void paymentAction('purchase',offer,due)}>{t('Email my card payment link', 'שלחו לי קישור לתשלום בכרטיס')} · <bdi>{money(due)}</bdi></button>}
-        {payable && paymentUrl && offer.invoice?.status === 'open' && <a className={styles.primary} href={paymentUrl} target="_blank" rel="noreferrer">{t('Pay for this trip with Stripe', 'תשלום עבור הטיול ב־Stripe')}</a>}
-        {offer.cardOrder?.sentAt && <p className={styles.hint}>{t('Payment link sent to your verified email.', 'קישור לתשלום נשלח לכתובת הדוא״ל המאומתת שלכם.')}</p>}
+        {payable && matchingBalance && paymentUrl && offer.invoice?.status === 'open' && <a className={styles.primary} href={paymentUrl} target="_blank" rel="noreferrer">{t('Pay for this trip with Stripe', 'תשלום עבור הטיול ב־Stripe')}</a>}
+        {payable && !matchingBalance && offer.invoice?.status === 'open' && <p className={styles.hint}>{t('Your account balance has changed. Please wait for an updated invoice before paying through an earlier email link.', 'היתרה בחשבון השתנתה. אנא המתינו לחשבונית מעודכנת לפני תשלום דרך קישור שכבר נשלח בדוא״ל.')}</p>}
+        {matchingBalance && offer.cardOrder?.sentAt && <p className={styles.hint}>{t('Payment link sent to your verified email.', 'קישור לתשלום נשלח לכתובת הדוא״ל המאומתת שלכם.')}</p>}
         {offer.cardOrder && offer.invoice?.status === 'open' && <button type="button" className={styles.secondary} disabled={disabled} onClick={() => void paymentAction('refresh',offer)}>{t('Check my payment', 'בדיקת התשלום שלי')}</button>}
-        {payable && !paymentUrl && !snapshot!.capabilities.cardPurchase && <p className={styles.hint}>{t('For payment arrangements, contact Rabbi Shlomo at 305-427-8909.', 'לתיאום התשלום פנו לרב שלמה בטלפון 305-427-8909.')}</p>}
+        {payable && matchingBalance && !paymentUrl && !snapshot!.capabilities.cardPurchase && <p className={styles.hint}>{t('For payment arrangements, contact Rabbi Shlomo at 305-427-8909.', 'לתיאום התשלום פנו לרב שלמה בטלפון 305-427-8909.')}</p>}
         {credit > 0 && payable && !offer.invoice && !offer.cardOrder && <SaveForm {...formProps} label={t('Apply household credit', 'שימוש בזיכוי המשפחתי')} onSave={form => command({ type: 'offer.apply_credit', offerId: offer.id, amountMinor: dollars(get(form, 'amount')) })}><Field label={t('Credit to use (USD)', 'סכום זיכוי לשימוש (דולר)')} hint={`${t('Available', 'זמין')}: ${money(credit)}`}><input name="amount" type="number" min="0.01" step="0.01" max={Math.min(credit, due) / 100} required /></Field></SaveForm>}
       </div>}
       {mode === 'owner' && <details className={styles.details}><summary>{t('Delivery, invoice & payment actions', 'פעולות מסירה, חשבונית ותשלום')}</summary><div className={styles.stack}>
@@ -228,6 +238,12 @@ export function IndividualTripsWorkspace({ locale, mode }: { locale: Locale; mod
           <p className={styles.hint}>{t('This records an offer you actually sent. It does not send a message. The normal deadline is 48 hours after delivery; a short-notice deadline needs explicit agreement.', 'פעולה זו מתעדת הצעה שכבר מסרתם. היא אינה שולחת הודעה. המועד הרגיל הוא 48 שעות לאחר המסירה; מועד מקוצר מחייב הסכמה מפורשת.')}</p>
           <Field label={t('Actual delivery · New York time', 'מסירה בפועל · שעון ניו יורק')} hint={t('Include seconds when recording delivery immediately after preparation.', 'כללו שניות בתיעוד מסירה מיד לאחר הכנת ההצעה.')}><input type="datetime-local" step="1" name="sentAt" required /></Field><Field label={t('Delivery reference', 'אסמכתת מסירה')}><input name="reference" maxLength={200} required /></Field><Field label={t('Agreed short-notice deadline (optional)', 'מועד מקוצר מוסכם (רשות)')}><input type="datetime-local" step="1" name="shortNoticeDeadline" /></Field></SaveForm>}
         {offer.cardOrder && <p>{offer.cardOrder.sentAt ? t('Stripe sent this family its payment link.', 'Stripe שלח למשפחה את קישור התשלום שלה.') : t('The family requested its card payment link.', 'המשפחה ביקשה קישור לתשלום בכרטיס.')}</p>}
+        {offer.invoice?.status === 'open' && !matchingBalance && <p className={styles.hint}>{t('The Stripe invoice and household balance differ. Match the cash receipt in Stripe and reconcile this invoice before asking the family to pay. Previously emailed links can still open in Stripe.', 'יש פער בין החשבונית ב־Stripe ליתרת המשפחה. התאימו את קבלת המזומן ב־Stripe ובצעו התאמה כאן לפני בקשת תשלום. קישורים שכבר נשלחו בדוא״ל עדיין יכולים להיפתח ב־Stripe.')}</p>}
+        {offer.cardOrder && !offer.invoice && snapshot!.capabilities.cardPurchase && <div className={styles.stack}>
+          <button type="button" className={styles.secondary} disabled={disabled} onClick={() => void paymentAction('recover',offer)}>{t('Check interrupted card order', 'בדיקת הזמנת כרטיס שנקטעה')}</button>
+          <p className={styles.hint}>{t('A verified invoice can be recovered immediately. An empty order can be released 24 hours after it started.', 'אפשר לשחזר חשבונית מאומתת מיד. הזמנה ריקה ניתנת לשחרור 24 שעות לאחר פתיחתה.')}</p>
+          {offer.cardOrder.providerInvoiceId && /^in_[A-Za-z0-9]+$/.test(offer.cardOrder.providerInvoiceId) && <a href={'https://dashboard.stripe.com/invoices/'+offer.cardOrder.providerInvoiceId} target="_blank" rel="noreferrer">{t('Review this invoice in Stripe', 'בדיקת חשבונית זו ב־Stripe')}</a>}
+        </div>}
         {offer.invoice && <SaveForm {...formProps} disabled={disabled || !snapshot!.capabilities.stripeLookup} label={t('Reconcile verified invoice', 'התאמת חשבונית מאומתת')} onSave={form => { const cashReceiptIds = selected(form, 'cashReceiptIds'); return ownerAction({ action: 'reconcile_invoice', offerId: offer.id, ...(cashReceiptIds.length ? { cashReceiptIds } : {}) }); }}>
           <p>{t('Invoice', 'חשבונית')}: <bdi>{offer.invoice.id}</bdi> · <Status value={offer.invoice.status} t={t} /></p><fieldset className={styles.choices}><legend>{t('Match actual cash receipts (optional)', 'התאמת קבלות מזומן בפועל (רשות)')}</legend>{state!.receipts.filter(item => item.offerId === offer.id && item.source === 'cash').map(item => <Check name="cashReceiptIds" value={item.id} key={item.id}>{money(item.amountMinor)} · {item.paymentKey}</Check>)}</fieldset><p className={styles.hint}>{t('Select every existing receipt that makes up the invoice’s verified off-Stripe cash total. Reconciliation creates no new cash receipt.', 'בחרו את כל הקבלות הקיימות שמרכיבות את סך המזומן המאומת מחוץ ל־Stripe בחשבונית. ההתאמה אינה יוצרת קבלת מזומן חדשה.')}</p></SaveForm>}
         <SaveForm {...formProps} label={t('Record cash actually received', 'תיעוד מזומן שהתקבל בפועל')} onSave={form => command({ type: 'cash.record_received', offerId: offer.id, receiptReference: get(form, 'receiptReference'), amountMinor: dollars(get(form, 'cashAmount')) })}>

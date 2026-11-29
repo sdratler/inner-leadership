@@ -9,7 +9,7 @@ import type { Actor,IdentityClock } from '../identity/types.ts';
 import { TRIP_VERSION,tripCommandSchema,isInternalTripCommand,currentTripWhatsAppConsent,normalizeTripPhone,type TripOwnerContact,type TripActor,type TripCommand,type TripReply,type TripState } from './contract.ts';
 import { initialTripState,applyTripCommand,projectTripState } from './engine.ts';
 import type { TripRuntimeConfig } from './config.ts';
-import { queueTripOperationalMail } from './operational-mail.ts';
+import { queueTripOperationalMail,queueTripSettlementMail,type TripSettlementMailGrant,type TripSettlementMailEvent } from './operational-mail.ts';
 import { INDIVIDUAL_TRIP_INTAKE_VERSION, individualTripIntakeClaimSchema, individualTripIntakeSchema, type IndividualTripClaim, type IndividualTripIntake } from './intake-contract.ts';
 import type { TripHousehold, TripOffer } from './contract.ts';
 import type { VerifiedTripInvoice } from './invoice-provider.ts';
@@ -25,7 +25,7 @@ type Membership={householdId:string;state:'active'|'revoked'};
 type PendingIntakeRow={operationId:string;payload:string;claimedAt:Date|null};
 export type TripNativeGuard=(tx:SqlSession)=>Promise<void>;
 export class IndividualTripStore {
- constructor(readonly database:IdentityStore,readonly identity:IdentityConfig,readonly config:TripRuntimeConfig,readonly clock:IdentityClock,private readonly options:{queueMail?:boolean;onCommitted?:(actor:Actor,operationId:string)=>void}={}){
+ constructor(readonly database:IdentityStore,readonly identity:IdentityConfig,readonly config:TripRuntimeConfig,readonly clock:IdentityClock,private readonly options:{queueMail?:boolean;onCommitted?:(actor:Actor,operationId:string)=>void;onSettlementCommitted?:(grant:TripSettlementMailGrant)=>void}={}){
   if(config.workspaceId!==identity.workspaceId||config.origin!==identity.origin)throw new AppError('UNAVAILABLE');
  }
  private async scope(tx:SqlSession,actor:Actor,enroll=false):Promise<TripActor>{
@@ -103,15 +103,23 @@ export class IndividualTripStore {
   * between these short transactions, never while the workspace is locked. */
  async withFamilyPurchase<T>(actor: Actor, offerId: string, quoteId: string, task:
   (state: TripState, offer: TripOffer, email: string, now: Date) => { changed: boolean; value: T }): Promise<T> {
+  return this.withPurchase(actor,offerId,quoteId,'parent',task);
+ }
+ async withOwnerPurchase<T>(actor: Actor, offerId: string, quoteId: string, task:
+  (state: TripState, offer: TripOffer, email: string, now: Date) => { changed: boolean; value: T }): Promise<T> {
+  return this.withPurchase(actor,offerId,quoteId,'owner',task);
+ }
+ private async withPurchase<T>(actor: Actor, offerId: string, quoteId: string, role: 'owner'|'parent', task:
+  (state: TripState, offer: TripOffer, email: string, now: Date) => { changed: boolean; value: T }): Promise<T> {
   return this.database.transaction(async tx => {
    await lockWorkspace(tx, this.identity.workspaceId);
    const scope = await this.scope(tx, actor);
-   if (scope.role !== 'parent') throw new AppError('NOT_FOUND');
+   if (scope.role !== role) throw new AppError('NOT_FOUND');
    const state = await this.load(tx);
-   const family = state.households.find(row => row.id === scope.householdId && row.ownerAccountId === scope.accountId);
-   const offer = state.offers.find(row => row.id === offerId && row.quoteId === quoteId && row.householdId === family?.id);
-   if (!family || !offer) throw new AppError('NOT_FOUND');
-   const email = await this.verifiedInvoiceEmail(tx, family);
+   const offer = state.offers.find(row => row.id === offerId && row.quoteId === quoteId);
+   const family = state.households.find(row => row.id === offer?.householdId);
+   if (!family || !offer || (scope.role === 'parent' && (family.id !== scope.householdId || family.ownerAccountId !== scope.accountId))) throw new AppError('NOT_FOUND');
+   const email = role === 'owner' ? offer.cardOrder?.selection?.email ?? '' : await this.verifiedInvoiceEmail(tx, family);
    const now = this.clock.now(), result = task(state, offer, email, now);
    if (result.changed) {
     family.revision++; state.revision++;
@@ -123,19 +131,36 @@ export class IndividualTripStore {
  /** The signed Stripe event is a wake-up. Only a fresh restricted-key provider
   * lookup may supply financial facts for an already attached Fishing invoice. */
  async settlePurchase(invoice: VerifiedTripInvoice): Promise<void> {
-  await this.database.transaction(async tx => {
+  const grants=await this.database.transaction(async tx => {
    await lockWorkspace(tx, this.identity.workspaceId);
    const state = await this.load(tx);
    const offer = state.offers.find(row => row.invoice?.id === invoice.id && row.cardOrder);
-   if (!offer) return;
+   if (!offer) return [];
    const family = state.households.find(row => row.id === offer.householdId);
    if (!family) throw new AppError('UNAVAILABLE');
    const now = this.clock.now();
+   const priorReceipts=new Set(state.receipts.map(row=>row.id)),finalized=new Set(offer.children.filter(child=>child.cancellationFinalizedAt).map(child=>child.childId));
    if (settlePurchaseInvoice(state, offer, invoice, this.config.workspaceId, this.identity.lookupKey, { now, newId: randomUUID })) {
     family.revision++; state.revision++;
     await this.persist(tx, state, now);
+    if(this.options.queueMail)return queueTripSettlementMail(tx,{identity:this.identity,tripConfig:this.config,clock:this.clock},state,offer,invoice,
+     state.receipts.filter(row=>row.offerId===offer.id&&!priorReceipts.has(row.id)).map(row=>row.id),offer.children.filter(child=>child.cancellationFinalizedAt&&!finalized.has(child.childId)).map(child=>child.childId));
    }
+   return [];
   });
+  for(const grant of grants)this.options.onSettlementCommitted?.(grant);
+ }
+ /** Delivery checks current native state under the sender's original-pool lock;
+  * it never fabricates an owner/parent session or executes a domain command. */
+ async assertSettlementMail(tx:SqlSession,event:TripSettlementMailEvent):Promise<void>{
+  if(event.origin!=='verified-card-settlement-v1'||event.workspaceId!==this.config.workspaceId||event.appOrigin!==this.config.origin)throw new AppError('FORBIDDEN');
+  const state=await this.load(tx),family=state.households.find(row=>row.id===event.householdId&&row.ownerAccountId===event.accountId);
+  const offer=state.offers.find(row=>row.id===event.offerId&&row.householdId===event.householdId&&row.invoice?.id===event.invoiceId&&row.cardOrder);
+  if(!family?.profile.contactConsent||!offer)throw new AppError('FORBIDDEN');
+  if(event.kind==='payment'){
+   if(!state.receipts.some(row=>row.id===event.receiptId&&row.householdId===family.id&&row.offerId===offer.id&&row.source==='stripe'))throw new AppError('FORBIDDEN');
+  }else if(event.kind!=='cancellation'||!event.childIds.length||!offer.invoice?.allPaymentsReconciled||!['paid','void'].includes(offer.invoice.status)||
+   event.childIds.some(id=>!offer.children.some(child=>child.childId===id&&child.cancellationFinalizedAt)))throw new AppError('FORBIDDEN');
  }
  async pendingIntakes(actor:Actor):Promise<{drafts:{operationId:string;intake:IndividualTripIntake}[];revision:number}>{
   return this.database.transaction(async tx=>{
