@@ -18,6 +18,10 @@
 .hero[data-registration] { padding-block:28px 32px; gap:12px; }
 .hero[data-registration] .eyebrow { display:none; }
 @media(max-width:700px) {
+  .header { flex-wrap:wrap; row-gap:2px; }
+  .brand, .headerLinks { min-inline-size:0; max-inline-size:100%; }
+  .brand span { min-inline-size:0; overflow-wrap:anywhere; }
+  .headerLinks { margin-inline-start:auto; }
   .hero[data-registration] { padding-block:20px 22px; }
   .intakeChild { padding:12px 12px 16px; }
   .intakeLinks { font-size:.9rem; }
