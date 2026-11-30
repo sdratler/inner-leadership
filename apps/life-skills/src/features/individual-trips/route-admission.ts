@@ -3,6 +3,7 @@ import { tripRuntimeConfig } from './config.ts';
 import { currentTripPublicConfig, TRIP_PUBLIC_PHOTO } from './public-photo.ts';
 const publishedTripAssets = new Set([
  TRIP_PUBLIC_PHOTO.src,
+ '/trips/past/night-fishing-2026-11-29-640.webp', '/trips/past/night-fishing-2026-11-29-899.webp',
  '/trips/past/seminar-2026-11-22-1-640.webp', '/trips/past/seminar-2026-11-22-1-1280.webp',
  '/trips/past/seminar-2026-11-22-2-640.webp', '/trips/past/seminar-2026-11-22-2-1280.webp',
  '/trips/past/canal-2026-11-27.webp', '/trips/past/canal-2026-11-27.mp4',

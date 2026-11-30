@@ -67,10 +67,11 @@ describe('ALIGNMENT-01 current public presentation', () => {
       }
       expect(html).toContain('src="/groups/people/founder-head.jpg"');
       expect(html).toContain(
-        `src="${mainDomain ? 'https://life-skills.bneineviimacademy.org' : ''}/trips/past/canal-2026-11-27.mp4"`,
+        `src="${mainDomain ? 'https://life-skills.bneineviimacademy.org' : ''}/trips/past/night-fishing-2026-11-29-899.webp"`,
       );
-      expect(html).toContain('controls=""');
-      expect(html).toContain('preload="none"');
+      expect(html).toContain('dateTime="2026-11-29"');
+      expect(html).toContain('899w');
+      expect(html).toContain('Two boys fishing from a wooden pier at night');
       expect(html).not.toContain('autoPlay');
       expect(html).not.toContain('autoplay');
     },

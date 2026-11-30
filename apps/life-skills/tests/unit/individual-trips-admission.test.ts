@@ -16,7 +16,7 @@ it('admits only the configured Fishing paths and authentication entry points',()
 it('admits the dated gallery exports and scopes video permission to current public pages',()=>{
  const publicEnv={...env,LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED:'true'};
  const gallery='/trips/past/';
- for(const filename of ['seminar-2026-11-22-1-640.webp','seminar-2026-11-22-1-1280.webp','seminar-2026-11-22-2-640.webp','seminar-2026-11-22-2-1280.webp','canal-2026-11-27.webp','canal-2026-11-27.mp4']){
+ for(const filename of ['night-fishing-2026-11-29-640.webp','night-fishing-2026-11-29-899.webp','seminar-2026-11-22-1-640.webp','seminar-2026-11-22-1-1280.webp','seminar-2026-11-22-2-640.webp','seminar-2026-11-22-2-1280.webp','canal-2026-11-27.webp','canal-2026-11-27.mp4']){
   for(const method of ['GET','HEAD'])expect(individualTripPublicAsset(gallery+filename,method,publicEnv)).toBe(true);
   expect(individualTripPublicAsset(gallery+filename,'POST',publicEnv)).toBe(false);
   expect(individualTripPublicAsset(gallery+filename,'GET',env)).toBe(false);

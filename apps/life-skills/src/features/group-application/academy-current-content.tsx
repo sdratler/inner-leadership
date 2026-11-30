@@ -20,9 +20,13 @@ export type AcademyCurrentContentProps = {
   share?: ReactNode;
 };
 const slides = [
-  { type: 'video', path: 'canal-2026-11-27.mp4', poster: 'canal-2026-11-27.webp', date: '2026-11-27' },
-  { type: 'photo', path: 'seminar-2026-11-22-1', date: '2026-11-22', width: 1280, height: 1707 },
-  { type: 'photo', path: 'seminar-2026-11-22-2', date: '2026-11-22', width: 1280, height: 960 },
+  { type: 'photo', path: 'night-fishing-2026-11-29', date: '2026-11-29', title: 'nightFishing', dateLabel: 'nightFishingDate', width: 899, height: 1599,
+    alt: { en: 'Two boys fishing from a wooden pier at night, with a fish on the line.', he: 'שני ילדים דגים ממזח עץ בלילה, עם דג תלוי על החוט.' } },
+  { type: 'video', path: 'canal-2026-11-27.mp4', poster: 'canal-2026-11-27.webp', date: '2026-11-27', title: 'canal', dateLabel: 'canalDate' },
+  { type: 'photo', path: 'seminar-2026-11-22-1', date: '2026-11-22', title: 'seminar', dateLabel: 'seminarDate', width: 1280, height: 1707,
+    alt: { en: 'A boy with a rod beside Rabbi Shlomo holding a bass at the seminar.', he: 'ילד עם חכה לצד הרב שלמה המחזיק דג בס בסדנה.' } },
+  { type: 'photo', path: 'seminar-2026-11-22-2', date: '2026-11-22', title: 'seminar', dateLabel: 'seminarDate', width: 1280, height: 960,
+    alt: { en: 'Children with fishing rods gather around Rabbi Shlomo and the bass beside the lake.', he: 'ילדים עם חכות סביב הרב שלמה ודג הבס לצד האגם.' } },
 ] as const;
 
 export function AcademyPastTrips({ locale, mainDomain = false }: { locale: Locale; mainDomain?: boolean }) {
@@ -115,9 +119,9 @@ export function AcademyPastTrips({ locale, mainDomain = false }: { locale: Local
         <p className={styles.audience}>{t.audience} <bdi dir="ltr">9–17</bdi></p>
       </div>
       <div className={styles.galleryTitle} aria-live={advancing ? 'off' : 'polite'}>
-        <h3>{current.type === 'video' ? t.canal : t.seminar}</h3>
+        <h3>{t[current.title]}</h3>
         <p>
-          <time dateTime={current.date}>{current.type === 'video' ? t.canalDate : t.seminarDate}</time>
+          <time dateTime={current.date}>{t[current.dateLabel]}</time>
         </p>
       </div>
       <div
@@ -162,22 +166,14 @@ export function AcademyPastTrips({ locale, mainDomain = false }: { locale: Local
         ) : (
           <img
             key={current.path}
-            src={asset(current.path + '-1280.webp')}
-            srcSet={`${asset(current.path + '-640.webp')} 640w, ${asset(current.path + '-1280.webp')} 1280w`}
+            src={asset(`${current.path}-${current.width}.webp`)}
+            srcSet={`${asset(current.path + '-640.webp')} 640w, ${asset(`${current.path}-${current.width}.webp`)} ${current.width}w`}
             sizes="(max-width:767px) calc(100vw - 32px), (max-width:1200px) calc(100vw - 48px), 1112px"
             width={current.width}
             height={current.height}
             loading="lazy"
             decoding="async"
-            alt={
-              index === 1
-                ? locale === 'he'
-                  ? 'ילד עם חכה לצד הרב שלמה המחזיק דג בס בסדנה.'
-                  : 'A boy with a rod beside Rabbi Shlomo holding a bass at the seminar.'
-                : locale === 'he'
-                  ? 'ילדים עם חכות סביב הרב שלמה ודג הבס לצד האגם.'
-                  : 'Children with fishing rods gather around Rabbi Shlomo and the bass beside the lake.'
-            }
+            alt={current.alt[locale]}
             onError={() => setFailed(true)}
           />
         )}

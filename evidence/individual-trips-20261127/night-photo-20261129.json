@@ -1,0 +1,57 @@
+{
+  "scope": "MEDIA-01: one owner-authorized photograph in the public EN/HE Fishing Academy Past Trips galleries",
+  "status": "Prepared feature candidate; independent review and protected release pending; not a publication receipt",
+  "baseCommit": "5ac76d3d166912d5d814e8fe728bb6d59013a0ee",
+  "brandDocument": "https://docs.google.com/document/d/1Ru0oxW_2OFU7IN_aGDpuzIayOrpvB7wCi-HhK5VFyUQ/edit?tab=t.75p06imteldh",
+  "consumedBrandRevision": "AHj4eMQpuR8YzxKCwB4gmEsHC2gGqnZUQWZRk9oL2IfRF58nRG2CScisDcc8maxgG00vyWMGXsS3xGVKwcCogIF99oJ1RWb2pYKbrCDjVOI",
+  "permission": {
+    "ownerConfirmation": "2026-11-29 23:17 America/New_York",
+    "sourceReadback": "2026-11-29 23:18 America/New_York",
+    "audience": "Public English and Hebrew Past Trips website galleries only",
+    "bothBoysCleared": true,
+    "otherUsesAuthorized": false,
+    "originalRemainsPrivate": true
+  },
+  "original": {
+    "sha256": "4a63cd06dfca93f59aee899890d1e7be128de9a81b97e14a5b4ac7e202899840",
+    "bytes": 99967,
+    "width": 899,
+    "height": 1599,
+    "retainedPrivatelyUnchanged": true
+  },
+  "exports": [
+    {
+      "path": "apps/life-skills/public/trips/past/night-fishing-2026-11-29-640.webp",
+      "sha256": "6c63ccd9d1864410fe97eb8d2c984eff16c36e490bde9c912c79eb8176f92e57",
+      "bytes": 47916,
+      "width": 640,
+      "height": 1138
+    },
+    {
+      "path": "apps/life-skills/public/trips/past/night-fishing-2026-11-29-899.webp",
+      "sha256": "4464ca56db50d0d6323a5a7bd3cc26f6cffa621e57fb36adfd18be385bc2a30d",
+      "bytes": 76074,
+      "width": 899,
+      "height": 1599
+    }
+  ],
+  "exportMethod": "Sharp resize without enlargement; WebP quality82 effort6; no crop, recolor, enhancement or generation; no embedded EXIF/XMP/IPTC/ICC",
+  "dateLabel": "2026-11-29, owner requested; capture time and venue not independently established",
+  "existingHeroesAndMediaUnchanged": true,
+  "verification": {
+    "focusedTestsPassed": 11,
+    "scopedLint": "passed",
+    "typecheck": "passed",
+    "actualComponentRenderLocales": ["en", "he"],
+    "viewportWidths": [320, 375, 390, 430, 1366, 1440],
+    "doubledGalleryTextAt320": "passed in both locales",
+    "heroPixelComparison": "EN390 and HE1440 unchanged",
+    "fullSceneContainment": "passed; controlled cover crop rejected and restored",
+    "allFourMediaAndExistingVideoControls": "passed",
+    "authorOpenedExportsAndRepresentativeScreenshots": true,
+    "scope": "GET-only loopback actual React component/CSS/fonts/public-byte harness; not Next/native/provider/live or physical-handset acceptance"
+  },
+  "priorAuditedDocsOnlyCommitsCarriedForward": ["8337e7b5", "3256ca16", "5bee4539"],
+  "noOriginalDriveIdOrPrivateSnapshotInRepository": true,
+  "rootRetainsPromotionAndDeployment": true
+}

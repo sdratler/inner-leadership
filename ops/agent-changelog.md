@@ -1,5 +1,15 @@
 # Verified engineering changes
 
+## 29 November 2026 — Night-fishing photograph in Past Trips
+
+MEDIA-01 continues the existing dated Fishing gallery. The owner confirmed both pictured boys are cleared for the public English and Hebrew Past Trips galleries only, dated November 29, 2026. Brand's scoped permission was read directly at revision `AHj4eMQpuR8YzxKCwB4gmEsHC2gGqnZUQWZRk9oL2IfRF58nRG2CScisDcc8maxgG00vyWMGXsS3xGVKwcCogIF99oJ1RWb2pYKbrCDjVOI`. The original remains private/unshared. This does not authorize social previews, advertisements, awards or other reuse. The date is the owner's requested label; no venue, species, identity or capture-time claim is added.
+
+The candidate adds the full portrait as the newest gallery item, with factual EN/HE title/alt text and 640/899-pixel metadata-free WebP exports. Per-slide labels and descriptions remain tied to the correct media after insertion. Existing photographs/video, protected heroes, gallery CSS/controls, signup and private routes remain unchanged; public admission adds only the two exact new export paths.
+
+Local verification: eleven focused presentation/admission tests, scoped lint and typecheck passed. The actual React page, styles, fonts and public bytes were rendered in EN/HE at 320/375/390/430/1366/1440 pixels, with no overflow, broken images or JavaScript errors. Both 320-pixel gallery states were checked with doubled text; a test-only crop was rejected and restored. EN390 and HE1440 hero captures remained pixel-identical to the retained baseline. Actual export and representative mobile/desktop images were opened and inspected. These component-harness checks are distinct from independent review, protected CI, Next runtime, live serving and physical-handset verification.
+
+This branch also carries the three earlier audited documentation-only release receipts, originally `8337e7b5`, `3256ca16` and `5bee4539`, without new provider effects. Root retains merge/promotion, deployment and anonymous live verification. The picture is prepared for review; this entry does not claim it is published. Sanitized asset provenance and verification scope: [night-photo-20261129.json](../evidence/individual-trips-20261127/night-photo-20261129.json).
+
 ## 29 November 2026 — Fishing owner workspace, family trip purchases and ages 9–17
 
 JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / OWNER-OPERATIONS-01 / PURCHASE-AGE-01 continues ALIGNMENT-01 / CLARIFICATION-01 and FORM-FIRST-01. The implementation branch `codex/fishing-owner-operations-20261129` began this slice at `c9e33ba854842e28a66f6686b878e90bae0cc215`. The independent shared gateway serves the Fishing app’s approved page bytes.
