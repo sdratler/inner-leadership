@@ -1,6 +1,6 @@
 {
   "scope": "MEDIA-01: one owner-authorized photograph in the public EN/HE Fishing Academy Past Trips galleries",
-  "status": "Prepared feature candidate; independent review and protected release pending; not a publication receipt",
+  "status": "Deployed and verified anonymously in the public English and Hebrew Past Trips galleries.",
   "baseCommit": "5ac76d3d166912d5d814e8fe728bb6d59013a0ee",
   "brandDocument": "https://docs.google.com/document/d/1Ru0oxW_2OFU7IN_aGDpuzIayOrpvB7wCi-HhK5VFyUQ/edit?tab=t.75p06imteldh",
   "consumedBrandRevision": "AHj4eMQpuR8YzxKCwB4gmEsHC2gGqnZUQWZRk9oL2IfRF58nRG2CScisDcc8maxgG00vyWMGXsS3xGVKwcCogIF99oJ1RWb2pYKbrCDjVOI",
@@ -42,8 +42,18 @@
     "focusedTestsPassed": 11,
     "scopedLint": "passed",
     "typecheck": "passed",
-    "actualComponentRenderLocales": ["en", "he"],
-    "viewportWidths": [320, 375, 390, 430, 1366, 1440],
+    "actualComponentRenderLocales": [
+      "en",
+      "he"
+    ],
+    "viewportWidths": [
+      320,
+      375,
+      390,
+      430,
+      1366,
+      1440
+    ],
     "doubledGalleryTextAt320": "passed in both locales",
     "heroPixelComparison": "EN390 and HE1440 unchanged",
     "fullSceneContainment": "passed; controlled cover crop rejected and restored",
@@ -51,7 +61,73 @@
     "authorOpenedExportsAndRepresentativeScreenshots": true,
     "scope": "GET-only loopback actual React component/CSS/fonts/public-byte harness; not Next/native/provider/live or physical-handset acceptance"
   },
-  "priorAuditedDocsOnlyCommitsCarriedForward": ["8337e7b5", "3256ca16", "5bee4539"],
+  "priorAuditedDocsOnlyCommitsCarriedForward": [
+    "8337e7b5",
+    "3256ca16",
+    "5bee4539"
+  ],
   "noOriginalDriveIdOrPrivateSnapshotInRepository": true,
-  "rootRetainsPromotionAndDeployment": true
+  "rootRetainsPromotionAndDeployment": true,
+  "preReleaseStatus": "Prepared feature candidate; independent review and protected release pending; not a publication receipt",
+  "production": {
+    "sourceCommit": "c227704660c21050a5d95ebf2e3e8db3e9b7ee54",
+    "checkedAt": "2026-11-30T04:59:53.754Z",
+    "railwayDeployment": "6282ed6e-760e-49b1-b47a-ea6c7f35a365",
+    "deploymentStatus": "SUCCESS",
+    "review": "https://github.com/sdratler/inner-leadership/pull/256#issuecomment-7268842574",
+    "applicationCI": "https://github.com/sdratler/inner-leadership/actions/runs/46353343029",
+    "controlIntegrity": "https://github.com/sdratler/inner-leadership/actions/runs/46353343308",
+    "galleries": [
+      "https://bneineviimacademy.org/fishing-academy#past-trips",
+      "https://bneineviimacademy.org/he/fishing-academy#past-trips",
+      "https://life-skills.bneineviimacademy.org/en/florida#past-trips",
+      "https://life-skills.bneineviimacademy.org/he/florida#past-trips",
+      "https://life-skills.bneineviimacademy.org/en/florida/trips#past-trips",
+      "https://life-skills.bneineviimacademy.org/he/florida/trips#past-trips"
+    ],
+    "browserChecks": 8,
+    "slideDates": [
+      "2026-11-29",
+      "2026-11-27",
+      "2026-11-22",
+      "2026-11-22"
+    ],
+    "photoBytesMatchedReviewedExports": true,
+    "previousVideoPlayed": true,
+    "reservationAndRoutingChecks": 54,
+    "paymentRuntime": {
+      "registration": true,
+      "transactional": true,
+      "card": true,
+      "webhook": true,
+      "invoice": "configured"
+    },
+    "signedNonFinancialProbe": 204,
+    "actualFamilyPaymentTested": false,
+    "physicalPhoneTested": false,
+    "owningSourceReadback": [
+      {
+        "doc": "brand",
+        "rev": "AHj4eMRTdScqtAUe_M2ZEpHvD06SdodUKx7HCAgnpRF3Ubyy1tah-oaRls7w3sriWqlIi0ntArdKk8nirs6lz_YfYLvtuBKdBqdXpRTbGwg",
+        "already": false
+      },
+      {
+        "doc": "cont",
+        "rev": "AHj4eMSVL8CQJyQFIJ60DSg5Zc81-7atJGx8wW97mjnr5k8KPEPJc0WjEOcBYC3SGt4zMsKFiIpiFT0PZWLg9u5gv9EW8EL7rCxwUeC3u_0",
+        "already": false
+      },
+      {
+        "doc": "delivery",
+        "rev": "AHj4eMQPqTSeUfBcsRokmbAsBtgL6fK3Wq5nD2QVw8y7SBBvA3N51FUy2iuC2UlrUqJo-qrGxb-5YJII3k4xIHqF2BASPn_Olhtlle0OuEo",
+        "already": false
+      }
+    ],
+    "returningParent": {
+      "date": "2026-12-13",
+      "status": "interested",
+      "offers": 0,
+      "matchedInOwnerWorkspace": true
+    },
+    "browserProbeNotes": "The hero check waited for the painted heading. A separate browser retried the English portal home and returning sign-in checks after a page-load timeout, verifying the destination and the rendered controls."
+  }
 }
