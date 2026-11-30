@@ -13,7 +13,7 @@ it('freezes the entire accepted69 prefix and admits exact0150 after exact0149',(
  expect(()=>bnaMailboxRepliesSchemaPlan(files,before.slice(0,-1),0)).toThrow();
  const changed=files.map((f,i)=>i===0?{...f,checksum:'e'.repeat(64)}:f);expect(()=>bnaMailboxRepliesSchemaPlan(changed,changed.slice(0,69),0)).toThrow('BNA_MAILBOX_REPLIES_SCHEMA_PREFIX_MISMATCH');
  expect(()=>bnaMailboxRepliesSchemaPlan(files.map((f,i)=>i===69?{...f,checksum:'a'.repeat(64)}:f),before,0)).toThrow('BNA_MAILBOX_REPLIES_SCHEMA_SOURCE_MISMATCH');
- const future={name:'0155_future.sql',checksum:'e'.repeat(64),sql:'SELECT 1;'};expect(bnaMailboxRepliesSchemaPlan([...files,future],[...files,future],1).pending).toEqual([]);
+ const future={name:'0156_future.sql',checksum:'e'.repeat(64),sql:'SELECT 1;'};expect(bnaMailboxRepliesSchemaPlan([...files,future],[...files,future],1).pending).toEqual([]);
 });
 it('rejects every partial catalog and orphan function state',async()=>{
  const db=(receipts:string|null,reviews:string|null,monitor:string|null,n=0)=>({query:async<T extends object>(sql:string)=>({rows:(sql.includes('to_regclass')?[{receipts,reviews,monitor}]:[{n}]) as unknown as T[]})});

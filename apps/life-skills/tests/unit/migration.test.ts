@@ -12,7 +12,7 @@ it('supports every previously valid parent prefix and the original appended outb
 it('recognizes only the exact early outbox and resumes each partial deferred upgrade',()=>{
  const files=inventory(),outbox=files[54]!;
  for(const n of [51,52,53])expect(planMigrations(files,[...files.slice(0,n),outbox])).toEqual([...files.slice(n,54),...files.slice(55)]);
- const future={name:'0155_next.sql',checksum:'d'.repeat(64),sql:'select 1;'};
+ const future={name:'0156_next.sql',checksum:'d'.repeat(64),sql:'select 1;'};
 
  expect(planMigrations([...files,future],[...files.slice(0,51),outbox])).toEqual([...files.slice(51,54),...files.slice(55),future]);
  expect(planMigrations([...files.slice(0,51),outbox],files.slice(0,51))).toEqual([outbox]);
