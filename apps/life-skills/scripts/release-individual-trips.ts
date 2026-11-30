@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { assertContactOpsDatabaseIdentity } from '../src/db/contact-ops-production-guard.ts';
 import { inquirySchemaTargetBinding } from '../src/db/inquiry-email-control-schema-release.ts';
 import { releaseTripTables, tripReleaseProof, validateTripProof } from '../src/db/individual-trip-release.ts';
-import { INDIVIDUAL_TRIP_INTAKE_MIGRATION } from '../src/db/individual-trip-migration.ts';
+import { FISHING_RECOGNITION_MIGRATION } from '../src/db/individual-trip-migration.ts';
 
 async function main() {
   const mode=process.argv[2];
@@ -16,7 +16,7 @@ async function main() {
   const workspace=z.uuid().parse(env.LS_IDENTITY_WORKSPACE_ID), owner=z.uuid().parse(env.LS_PROVIDER_INDEX_OWNER_ACCOUNT_ID);
   if(workspace!==env.LS_INDIVIDUAL_TRIPS_WORKSPACE_ID || owner!==env.LS_INDIVIDUAL_TRIPS_OWNER_ACCOUNT_ID)throw Error('TRIP_RELEASE_OWNER_BINDING_MISMATCH');
   const proof=tripReleaseProof.parse(JSON.parse(env.LS_INDIVIDUAL_TRIPS_SCHEMA_PROOF_JSON??'null'));
-  if(proof.migrationSha256!==INDIVIDUAL_TRIP_INTAKE_MIGRATION.sha256)throw Error('TRIP_RELEASE_PROOF_TARGET_MISMATCH');
+  if(proof.migrationSha256!==FISHING_RECOGNITION_MIGRATION.sha256)throw Error('TRIP_RELEASE_PROOF_TARGET_MISMATCH');
   validateTripProof(proof,target,env.LS_DATABASE_CA!);
   const root=new URL('../migrations/',import.meta.url);
   const manifest=z.array(z.strictObject({name:z.string().regex(/^\d{4}_[a-z0-9_]+\.sql$/),sha256:z.string().regex(/^[a-f0-9]{64}$/)}))

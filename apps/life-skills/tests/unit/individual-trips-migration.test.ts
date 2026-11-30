@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { individualTripUpgradePlan, individualTripIntakeUpgradePlan } from '../../src/db/individual-trip-migration.ts';
+import { fishingRecognitionUpgradePlan, individualTripUpgradePlan, individualTripIntakeUpgradePlan } from '../../src/db/individual-trip-migration.ts';
 
 const root = new URL('../../migrations/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json',root),'utf8')) as {name:string;sha256:string}[];
@@ -17,13 +17,16 @@ it.each([['complete',previous],['selective',selective]] as const)('adds only the
   expect(individualTripUpgradePlan(files.slice(0,73),rows)).toEqual({installed:false,trip});
   expect(individualTripIntakeUpgradePlan(files,[...rows,trip])).toEqual({installed:false,trip:intake});
   expect(individualTripIntakeUpgradePlan(files,[...rows,trip,intake])).toEqual({installed:true,trip:intake});
+  expect(fishingRecognitionUpgradePlan(files,[...rows,trip,intake])).toEqual({installed:false,trip:files[74]});
+  expect(fishingRecognitionUpgradePlan(files,[...rows,trip,intake,files[74]!])).toEqual({installed:true,trip:files[74]});
+  expect(()=>fishingRecognitionUpgradePlan(files,[...rows,trip])).toThrow('TRIP_SCHEMA_HISTORY_MISMATCH');
   expect(()=>individualTripIntakeUpgradePlan(files,rows)).toThrow('TRIP_SCHEMA_HISTORY_MISMATCH');
 });
 it('rejects alternate source, partial ledgers, repeated or altered migration records',() => {
   for (const rows of [previous.slice(1),selective.slice(0,-1),[...selective,trip,trip],[...previous,{...trip,checksum:'0'.repeat(64)}]]) {
     expect(()=>individualTripUpgradePlan(files,rows)).toThrow('TRIP_SCHEMA_HISTORY_MISMATCH');
   }
-  for (const index of [0,67,69,71,72,73]) {
+  for (const index of [0,67,69,71,72,73,74]) {
     const sql = files[index]!.sql+'\n-- changed';
     for (const checksum of [files[index]!.checksum,createHash('sha256').update(sql).digest('hex')]) {
       expect(()=>individualTripUpgradePlan(files.map((f,i)=>i===index?{...f,sql,checksum}:f),previous)).toThrow('TRIP_SCHEMA_SOURCE_MISMATCH');
@@ -34,6 +37,7 @@ it('rejects alternate source, partial ledgers, repeated or altered migration rec
   expect(()=>individualTripIntakeUpgradePlan(files.slice(0,73),[...previous,trip])).toThrow('TRIP_SCHEMA_SOURCE_MISMATCH');
   for(const rows of [[...selective,intake],[...selective,trip,intake,intake],[...selective,trip,{...intake,checksum:'0'.repeat(64)}],
     [...selective,{...trip,checksum:'0'.repeat(64)}], [...selective,trip,{name:'0154_unknown.sql',checksum:intake.checksum}]]) {
+    expect(()=>fishingRecognitionUpgradePlan(files,rows)).toThrow('TRIP_SCHEMA_HISTORY_MISMATCH');
     expect(()=>individualTripIntakeUpgradePlan(files,rows)).toThrow('TRIP_SCHEMA_HISTORY_MISMATCH');
   }
 });

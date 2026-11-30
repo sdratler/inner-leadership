@@ -5,7 +5,17 @@ Run app commands from `apps/life-skills`. `inner-leadership` and `life-skills`
 remain technical repository/package names; the active program is Fishing Academy.
 This checkout does not grant access to BNA or retired Israeli customer records.
 
-## November 27 implementation
+## Current individual trips workspace
+
+The current package is Version 6 of `JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / HANDOVER-01`.
+Read the current decisions and Continuation linked from [the project instructions](../AGENTS.md) for
+the adopted dashboard, standard trip, seasonal week, and private recognition clauses.
+Application code lives in `apps/life-skills`. The English family and owner entries are
+`/en/trips` and `/en/trips/owner` on the Fishing service. Their Hebrew counterparts use `/he/`.
+Families start with the family and possible-date form. Returning parents use their native Fishing sign-in.
+Each release has its own code, test and deployment evidence in [the engineering changelog](../ops/agent-changelog.md).
+
+## Historical November 27 implementation
 
 Task `JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / HANDOVER-01`.
 The downloaded original is `JLFA_Codex_Implementation_Handover_2026-11-27.md`,

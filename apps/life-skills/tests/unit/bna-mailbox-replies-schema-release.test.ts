@@ -6,7 +6,7 @@ import {bnaMailboxRepliesSchemaPlan,BNA_MAILBOX_REPLIES_MIGRATION,readBnaMailbox
 const manifest=JSON.parse(readFileSync('migrations/manifest.json','utf8')) as {name:string;sha256:string}[];
 const files=manifest.map(m=>({name:m.name,checksum:m.sha256,sql:readFileSync('migrations/'+m.name,'utf8')}));
 it('freezes the entire accepted69 prefix and admits exact0150 after exact0149',()=>{
- expect(files).toHaveLength(74);expect(manifest[69]).toEqual({name:BNA_MAILBOX_REPLIES_MIGRATION.name,sha256:BNA_MAILBOX_REPLIES_MIGRATION.sha256});
+ expect(files).toHaveLength(75);expect(manifest[69]).toEqual({name:BNA_MAILBOX_REPLIES_MIGRATION.name,sha256:BNA_MAILBOX_REPLIES_MIGRATION.sha256});
  expect(createHash('sha256').update(readFileSync('migrations/'+BNA_MAILBOX_REPLIES_MIGRATION.name)).digest('hex')).toBe(BNA_MAILBOX_REPLIES_MIGRATION.sha256);
  const before=files.slice(0,69);expect(bnaMailboxRepliesSchemaPlan(files,before,0).pending.map(m=>m.name)).toEqual([BNA_MAILBOX_REPLIES_MIGRATION.name]);
  expect(bnaMailboxRepliesSchemaPlan(files,files,1).pending).toEqual([]);expect(()=>bnaMailboxRepliesSchemaPlan(files,before,1)).toThrow();

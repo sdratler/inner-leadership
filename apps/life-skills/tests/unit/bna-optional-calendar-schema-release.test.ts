@@ -6,7 +6,7 @@ import {bnaOptionalCalendarSchemaPlan,BNA_OPTIONAL_CALENDAR_MIGRATION,readBnaOpt
 const manifest=JSON.parse(readFileSync('migrations/manifest.json','utf8')) as {name:string;sha256:string}[];
 const files=manifest.map(m=>({name:m.name,checksum:m.sha256,sql:readFileSync('migrations/'+m.name,'utf8')}));
 it('freezes the full accepted68 prefix and admits only exact0149 after0148',()=>{
- expect(files).toHaveLength(74);expect(manifest[68]).toEqual({name:BNA_OPTIONAL_CALENDAR_MIGRATION.name,sha256:BNA_OPTIONAL_CALENDAR_MIGRATION.sha256});
+ expect(files).toHaveLength(75);expect(manifest[68]).toEqual({name:BNA_OPTIONAL_CALENDAR_MIGRATION.name,sha256:BNA_OPTIONAL_CALENDAR_MIGRATION.sha256});
  expect(createHash('sha256').update(readFileSync('migrations/'+BNA_OPTIONAL_CALENDAR_MIGRATION.name)).digest('hex')).toBe(BNA_OPTIONAL_CALENDAR_MIGRATION.sha256);
  const before=files.slice(0,68);expect(bnaOptionalCalendarSchemaPlan(files,before,0).pending.map(m=>m.name)).toEqual([BNA_OPTIONAL_CALENDAR_MIGRATION.name]);
  expect(bnaOptionalCalendarSchemaPlan(files,files,1).pending).toEqual([]);
