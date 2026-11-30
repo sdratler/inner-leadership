@@ -38,15 +38,15 @@ export function currentTripWhatsAppConsent(family: TripHousehold): boolean {
 }
 export type TripPrice = { firstMinor: number; siblingMinor: number };
 export type TripDepartureInput = {
-  published?: boolean;
-  season?: 'midwinter' | 'pesach' | 'summer';
-  catalogueId?: 'standard-full-day-v1' | 'keys-v1';
+  published?: boolean | undefined;
+  season?: 'midwinter' | 'pesach' | 'summer' | undefined;
+  catalogueId?: 'standard-full-day-v1' | 'keys-v1' | undefined;
   kind: TripKind; title: string; desiredChildLimit: number; activityChildLimit: number;
   sonAttending: boolean; otherNonpayingChildren: { id: string; name: string }[];
   transport: { verified: boolean; totalSeats: number; driverAdults: number; otherAdults: number; vehicleId: string };
   ownerResourceId: string; minimumPaid: number; operationalReady: boolean;
   pickupHub: { id: string; label: string; permissionConfirmed: boolean };
-  meetingOptions?: TripMeeting[];
+  meetingOptions?: TripMeeting[] | undefined;
   departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string;
   mediaGroup: 'yes' | 'no'; equipment: string; water: string;
 };
