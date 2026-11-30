@@ -59,11 +59,14 @@ function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date
 
 function groupSummary(state: TripState, item: TripDeparture, eligibleParents: ReadonlySet<string>): TripGroupSummary {
   const c = departureCapacity(state,item), date = nyDate(item.departureAt);
+  const capacityVerified = item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible;
+  const progress = capacityVerified ? {capacityVerified:true as const,paidPlaces:c.paidChildren,minimumPaid:item.minimumPaid,placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
+    remainingActivityPlaces:c.remainingActivityPlaces,remainingTransportPlaces:c.remainingTransportPlaces,remainingPlaces:c.availablePayingChildren}
+    : {capacityVerified:false as const,paidPlaces:null,minimumPaid:null,placesNeeded:null,remainingActivityPlaces:null,remainingTransportPlaces:null,remainingPlaces:null};
   return {departureId:item.id, date, kind:item.kind, title:item.title, status:item.status, departureAt:item.departureAt, returnAt:item.returnAt,
     fishingStartAt:item.fishingStartAt, fishingEndAt:item.fishingEndAt, interestedChildren:interestedInDeparture(state,item,date,eligibleParents),
-    paidPlaces:c.paidChildren, minimumPaid:item.minimumPaid, placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
-    remainingActivityPlaces:c.remainingActivityPlaces, remainingTransportPlaces:c.remainingTransportPlaces, remainingPlaces:c.availablePayingChildren,
-    offerable:item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible,
+    ...progress,
+    offerable:capacityVerified,
     season:item.season, catalogueId:item.catalogueId, ...(item.venue ? {venue:item.venue} : {}), meetings:departureMeetings(item)};
 }
 

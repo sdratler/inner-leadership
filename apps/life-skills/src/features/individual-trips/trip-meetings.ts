@@ -120,6 +120,7 @@ export function chooseDepartureMeeting(state: TripState, family: TripHousehold, 
   const point = summary.meetings.find(m => m.id === meetingId);
   const option = request?.options.find(o => o.date === summary.date && o.kind === summary.kind);
   if (!request || !child || !item || !option || !point) throw new AppError('NOT_FOUND');
+  if (!summary.capacityVerified) throw new AppError('CONFLICT');
   if (!isCurrentTripChildEligible(child) || child.mediaUse !== (item.mediaGroup === 'yes') || hasCommittedChoice(state,family,request,item) ||
       summary.remainingPlaces < 1 || (point.mode === 'transport' && summary.remainingTransportPlaces < 1)) throw new AppError('CONFLICT');
   const choices = mode === 'add' ? [...(option.meetingChoices ?? [])] : [];

@@ -54,10 +54,9 @@ export type TripDepartureInput = {
 };
 export type TripDeparture = TripDepartureInput & { id: string; revision: number; timeZone: typeof TRIP_TIME_ZONE; status: 'draft' | 'confirmed' | 'completed' | 'cancelled'; attendance: { childId: string; present: boolean; recordedAt: string }[] };
 export type TripGroupSummary = Pick<TripDeparture, 'kind' | 'title' | 'venue' | 'status' | 'departureAt' | 'returnAt' | 'fishingStartAt' | 'fishingEndAt' | 'season' | 'catalogueId'> & {
-  offerable: boolean;
-  departureId: string; date: string; interestedChildren: number; paidPlaces: number; minimumPaid: number; placesNeeded: number;
-  remainingActivityPlaces: number; remainingTransportPlaces: number; remainingPlaces: number; meetings: TripMeeting[];
-};
+  offerable: boolean; departureId: string; date: string; interestedChildren: number; meetings: TripMeeting[];
+} & ({capacityVerified:true;paidPlaces:number;minimumPaid:number;placesNeeded:number;remainingActivityPlaces:number;remainingTransportPlaces:number;remainingPlaces:number}
+  | {capacityVerified:false;paidPlaces:null;minimumPaid:null;placesNeeded:null;remainingActivityPlaces:null;remainingTransportPlaces:null;remainingPlaces:null});
 export type TripQuoteChild = { childId: string; childName: string; requestGroupIds: string[]; requestGroupSelections: { id: string; selection: 'all' | 'any' }[]; amountMinor: number; fareTier?: 'first' | 'sibling'; status: 'held' | 'confirmed' | 'cancelled' | 'reconciliation_required'; cancellationReceivedAt: string | null; cancellationReason: 'parent' | 'owner' | null; cancellationFinalizedAt: string | null; creditRestoredMinor: number };
 export type TripOffer = {
   weekBundleId?: string;
