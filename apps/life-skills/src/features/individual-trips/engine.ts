@@ -3,6 +3,7 @@ import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
 import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_CATALOGUE_VERSION, isTripDeparturePublished } from './catalogue.ts';
 import { TRIP_WEEK_VERSION, type TripWeek, type TripWeekBundle } from './week-contract.ts';
+import { publishedTripWeeks } from './week-catalogue.ts';
 import { weekComponents } from './week-engine.ts';
 import { bundleOffers, paymentAnchor, paymentOffers } from './week-payment.ts';
 import type { TripGroupSummary } from './contract.ts';
@@ -52,7 +53,7 @@ export function departureCapacity(state: TripState, itemOrId: TripDeparture | st
 }
 
 function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date): boolean {
-  return item.published === true && (item.status === 'draft' || item.status === 'confirmed') && ms(item.departureAt) > now.getTime() &&
+  return isTripDeparturePublished(item) && ms(item.departureAt) > now.getTime() &&
     family.children.some(child => isCurrentTripChildEligible(child) && child.mediaUse === (item.mediaGroup === 'yes'));
 }
 
@@ -106,7 +107,8 @@ export function projectTripState(state: TripState, actor: TripActor, now = new D
   result.receipts = result.receipts.filter(row => row.householdId === family.id).map(row=>({...row,...(row.creditResolutions?{creditResolutions:row.creditResolutions.map(resolution=>({...resolution,note:'',ownerAccountId:''}))}:{})})); result.allocations = result.allocations.filter(row => row.householdId === family.id); result.creditLedger = result.creditLedger.filter(row => row.householdId === family.id);
   result.waitlist=result.waitlist.filter(row=>row.householdId===family.id).map(row=>({...row,note:''}));
   result.weekBundles = (result.weekBundles ?? []).filter(row => row.householdId === family.id);
-  result.weeks = (result.weeks ?? []).filter(row => row.published);
+  result.publishedWeeks = publishedTripWeeks(state,now,family);
+  delete result.weeks;
   return result;
 }
 

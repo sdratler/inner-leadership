@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TripCatalogueId, TripCatalogueSnapshot, TripSeason } from './catalogue.ts';
+import type { PublishedTripWeek } from './week-catalogue.ts';
 import type { TripWeek, TripWeekBundle, TripWeekInterest } from './week-contract.ts';
 
 export const TRIP_VERSION = 'JLFA-INDIVIDUAL-TRIPS-20261127-v1' as const;
@@ -76,7 +77,7 @@ export type TripReceipt = { id: string; householdId: string; offerId: string; so
 export type TripAllocation = { id: string; householdId: string; offerId: string; childId: string; amountMinor: number; source: 'receipt' | 'credit'; sourceId: string; restoredAt: string | null };
 export type TripCreditEntry = { id: string; householdId: string; amountMinor: number; kind: 'cancellation_credit' | 'credit_spent' | 'reconciliation_credit'; offerId: string; childId: string | null; allocationIds: string[]; receiptId?:string; at: string };
 export type TripWaitlist={id:string;householdId:string;childId:string;departureId:string;status:'waiting'|'offered'|'withdrawn';note:string;createdAt:string;updatedAt:string};
-export type TripState = { version: typeof TRIP_VERSION; revision: number; priceVersion: number; prices: Record<TripKind, TripPrice>; households: TripHousehold[]; departures: TripDeparture[]; offers: TripOffer[]; receipts: TripReceipt[]; allocations: TripAllocation[]; creditLedger: TripCreditEntry[];waitlist:TripWaitlist[]; weeks?: TripWeek[]; weekBundles?: TripWeekBundle[]; groupSummaries?: TripGroupSummary[] };
+export type TripState = { version: typeof TRIP_VERSION; revision: number; priceVersion: number; prices: Record<TripKind, TripPrice>; households: TripHousehold[]; departures: TripDeparture[]; offers: TripOffer[]; receipts: TripReceipt[]; allocations: TripAllocation[]; creditLedger: TripCreditEntry[];waitlist:TripWaitlist[]; weeks?: TripWeek[]; publishedWeeks?: PublishedTripWeek[]; weekBundles?: TripWeekBundle[]; groupSummaries?: TripGroupSummary[] };
 export type TripReply = { id?: string; householdId?: string; revision: number; status: string; receiptId?: string; offerId?: string; creditMinor?: number; replayed?: boolean; bundleId?: string; offerIds?: string[] };
 export type TripCommandContext = { now: Date; newId(): string; weekBundleId?: string };
 

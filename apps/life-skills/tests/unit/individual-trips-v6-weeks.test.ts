@@ -54,7 +54,11 @@ async function configuredWeek(count: 4 | 5 = 4, limit = 10) {
 async function preparedWeek(count: 4 | 5 = 4) {
   const parent = await family(), week = await configuredWeek(count);
   const prepared = await command(fx.owner.actor, { type: 'week.offer.prepare', weekId: week.id, householdId: parent.householdId, childIds: parent.childIds, ownerNote: '' });
-  let state = await trips.read(fx.parent.actor); const bundle = state.weekBundles![0]!;
+  let state = await trips.read(fx.parent.actor);
+  expect(state.weeks).toBeUndefined();
+  expect(state.publishedWeeks).toHaveLength(1);
+  expect(state.publishedWeeks![0]?.eligibleChildIds).toEqual(parent.childIds);
+  const bundle = state.weekBundles![0]!;
   await trips.recordManualDelivery(fx.owner.actor, { type: 'delivery.record_sent', operationId: randomUUID(), expectedRevision: (await trips.read(fx.owner.actor)).revision,
     offerId: bundle.paymentOfferId, sentAt: fx.clock.now().toISOString() }, 'Synthetic only: accepted manual offer delivery');
   state = await trips.read(fx.parent.actor);
