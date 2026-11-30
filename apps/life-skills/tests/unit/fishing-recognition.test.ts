@@ -585,6 +585,7 @@ describe("native Fishing recognition", () => {
         departure: {
           kind: "local",
           title: "Synthetic recorded outing",
+          venue: "Synthetic freshwater lake, Boca Raton",
           desiredChildLimit: 8,
           activityChildLimit: 8,
           sonAttending: false,

@@ -79,7 +79,7 @@ try{
  // Exercise owner planning and a populated delivered/accepted/paid offer via UI.
  const ownerFlow=await surface('owner'),op=ownerFlow.page;
  const plan=op.locator('#departure-editor form');await plan.locator('[name=kind]').selectOption('keys');await expect(plan.locator('[name=desired]')).toHaveValue('15');await expect(plan.locator('[name=son]')).toBeChecked();await plan.locator('[name=kind]').selectOption('local');
- for(const [name,value] of Object.entries({title:'Synthetic Boca outing',departureAt:'2026-12-06T10:00',fishingStartAt:'2026-12-06T10:30',fishingEndAt:'2026-12-06T13:30',returnAt:'2026-12-06T14:00',vehicle:'synthetic-van',ownerResource:'synthetic-guide',seats:'15',hubId:'boca',hubLabel:'Synthetic approved Boca pickup'}))await plan.locator(`[name=${name}]`).fill(value);
+ for(const [name,value] of Object.entries({title:'Synthetic Boca outing',venue:'Synthetic freshwater lake, Boca Raton',departureAt:'2026-12-06T10:00',fishingStartAt:'2026-12-06T10:30',fishingEndAt:'2026-12-06T13:30',returnAt:'2026-12-06T14:00',vehicle:'synthetic-van',ownerResource:'synthetic-guide',seats:'15',hubId:'boca',hubLabel:'Synthetic approved Boca pickup'}))await plan.locator(`[name=${name}]`).fill(value);
  for(const name of ['transportVerified','hubPermission','operationalReady'])await plan.locator(`[name=${name}]`).check();
  await plan.getByRole('button',{name:'Save departure plan'}).click();await op.getByRole('heading',{name:'Synthetic Boca outing',exact:true}).waitFor();
  let all=await f.trips.read(f.owner.actor);const departure=all.departures[0]!;

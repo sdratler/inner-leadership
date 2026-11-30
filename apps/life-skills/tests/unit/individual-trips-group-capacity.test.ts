@@ -30,7 +30,7 @@ async function command(actor: Actor, fields: Record<string, unknown>, enroll = f
   return f.trips.execute(actor, { operationId: randomUUID(), expectedRevision: enroll ? 0 : (await f.trips.read(actor)).revision, ...fields }, enroll);
 }
 function departure(override: Partial<TripDepartureInput> = {}): TripDepartureInput {
-  return { kind: 'local', catalogueId: 'standard-full-day-v1', published: true, title: 'Synthetic published plan', desiredChildLimit: 10, activityChildLimit: 10,
+  return { kind: 'local', catalogueId: 'standard-full-day-v1', published: true, title: 'Synthetic published plan', venue: 'Synthetic freshwater lake, Boca Raton', desiredChildLimit: 10, activityChildLimit: 10,
     sonAttending: true, otherNonpayingChildren: [], transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'owner-private-vehicle' },
     ownerResourceId: 'owner-private-resource', minimumPaid: 3, operationalReady: true, pickupHub: { id: 'boca', label: 'Boca Raton', permissionConfirmed: true },
     departureAt: day + 'T12:00:00Z', returnAt: day + 'T20:00:00Z', fishingStartAt: day + 'T13:00:00Z', fishingEndAt: day + 'T19:00:00Z', mediaGroup: 'no', equipment: 'Bait and rod use', water: 'Water', ...override };

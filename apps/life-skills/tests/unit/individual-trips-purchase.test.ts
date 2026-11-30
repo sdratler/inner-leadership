@@ -31,7 +31,7 @@ it('takes an accepted family purchase from a private itemized invoice through a 
   async function offerFor(offset: number, childIds: string[]) {
     const day = new Date(sunday); day.setUTCDate(day.getUTCDate() + offset);
     const date = day.toISOString().slice(0,10);
-    const trip = await command(owner.actor, { type:'departure.save', departure: {kind:'local',title:'Native fixture',desiredChildLimit:8,activityChildLimit:8,
+    const trip = await command(owner.actor, { type:'departure.save', departure: {kind:'local',title:'Native fixture',venue:'Synthetic freshwater lake, Boca Raton',desiredChildLimit:8,activityChildLimit:8,
       sonAttending:false,otherNonpayingChildren:[],transport:{verified:true,totalSeats:8,driverAdults:1,otherAdults:0,vehicleId:'fixture'},ownerResourceId:'native',
       minimumPaid:1,operationalReady:true,pickupHub:{id:'local',label:'Local hub',permissionConfirmed:true},departureAt:date+'T15:00:00Z',returnAt:date+'T20:00:00Z',
       fishingStartAt:date+'T16:00:00Z',fishingEndAt:date+'T19:00:00Z',mediaGroup:'no',equipment:'Rods',water:'Water'} });
