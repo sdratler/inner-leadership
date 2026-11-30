@@ -77,7 +77,7 @@ export class TripPurchases {
     const workspace = this.trips.config.workspaceId, emailKey = this.trips.identity.lookupKey;
     const plan = await this.trips.withFamilyPurchase(actor, offerId, quoteId, (state, offer, email, now) => {
       const emailBlind = blindEmail(email, emailKey);
-      if (!cardOrderPayable(offer, now) || dueMinor(state, offer) !== input.expectedAmountMinor ||
+      if (!cardOrderPayable(offer, now, state) || dueMinor(state, offer) !== input.expectedAmountMinor ||
         (offer.invoice && (!offer.cardOrder || offer.invoice.status !== 'open'))) throw new AppError('CONFLICT');
       const existing = offer.cardOrder;
       if (existing && existing.emailBlind !== emailBlind) throw new AppError('CONFLICT');
@@ -92,14 +92,14 @@ export class TripPurchases {
     let invoiceId = plan.invoiceId;
     if (!invoiceId) {
       const invoice = await this.issuer.issue(order, async (stage,id) => {
-        await this.trips.withFamilyPurchase(actor,offerId,quoteId,(_state,offer,email,now) => {
+        await this.trips.withFamilyPurchase(actor,offerId,quoteId,(state,offer,email,now) => {
           const journal = offer.cardOrder;
           if (journal?.id !== order.id || journal.emailBlind !== blindEmail(email,emailKey)) throw new AppError('CONFLICT');
           const field = stage === 'customer' ? 'providerCustomerId' : 'providerInvoiceId';
           if (journal[field] && journal[field] !== id) throw new AppError('CONFLICT');
           if (stage === 'customer') {
             withinReplayWindow(journal.startedAt,now);
-            if (!cardOrderPayable(offer,now)) throw new AppError('CONFLICT');
+            if (!cardOrderPayable(offer,now,state)) throw new AppError('CONFLICT');
           } else if (!journal.providerCustomerId) throw new AppError('CONFLICT');
           const changed = !journal[field];
           journal[field] = id;
@@ -119,7 +119,7 @@ export class TripPurchases {
     const attachedId = invoiceId;
     const send = await this.trips.withFamilyPurchase(actor, offerId, quoteId, (state, offer, email, now) => {
       if (offer.cardOrder?.id !== order.id || offer.invoice?.id !== attachedId || offer.invoice.status !== 'open' ||
-        offer.cardOrder.emailBlind !== blindEmail(email, emailKey) || offer.invoice.amountMinor !== dueMinor(state, offer) || !cardOrderPayable(offer, now)) throw new AppError('CONFLICT');
+        offer.cardOrder.emailBlind !== blindEmail(email, emailKey) || offer.invoice.amountMinor !== dueMinor(state, offer) || !cardOrderPayable(offer, now,state)) throw new AppError('CONFLICT');
       if (offer.cardOrder.sentAt) return { changed: false, value: false };
       const started = offer.cardOrder.sendingAt;
       if (started) withinReplayWindow(started, now);

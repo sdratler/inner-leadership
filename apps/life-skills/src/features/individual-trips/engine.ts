@@ -1,10 +1,14 @@
 import { AppError } from '../../lib/errors.ts';
 import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes, isCurrentTripChildEligible, normalizeTripPhone, currentTripWhatsAppConsent, TRIP_WHATSAPP_CONSENT_VERSION } from './contract.ts';
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
+import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_CATALOGUE_VERSION, isTripDeparturePublished } from './catalogue.ts';
+import { TRIP_WEEK_VERSION, type TripWeek, type TripWeekBundle } from './week-contract.ts';
+import { weekComponents } from './week-engine.ts';
+import { bundleOffers, paymentAnchor, paymentOffers } from './week-payment.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
 export function initialTripState(): TripState {
-  return { version: TRIP_VERSION, revision: 0, priceVersion: 1, prices: { local: { firstMinor: 15000, siblingMinor: 10000 }, keys: { firstMinor: 30000, siblingMinor: 25000 } }, households: [], departures: [], offers: [], receipts: [], allocations: [], creditLedger: [],waitlist:[] };
+  return { version: TRIP_VERSION, revision: 0, priceVersion: 1, prices: { local: { firstMinor: 15000, siblingMinor: 10000 }, keys: { firstMinor: 30000, siblingMinor: 25000 } }, households: [], departures: [], offers: [], receipts: [], allocations: [], creditLedger: [],waitlist:[], weeks: [], weekBundles: [] };
 }
 const fail = (code: 'INVALID_REQUEST' | 'NOT_FOUND' | 'CONFLICT' | 'FORBIDDEN' = 'CONFLICT'): never => { throw new AppError(code); };
 const ensure = (condition: unknown, code: 'INVALID_REQUEST' | 'NOT_FOUND' | 'CONFLICT' | 'FORBIDDEN' = 'CONFLICT'): void => { if (!condition) fail(code); };
@@ -32,7 +36,7 @@ function offerFor(state: TripState, actor: TripActor, id: string): TripOffer {
 }
 function offerAllocations(state: TripState, offer: TripOffer, child?: TripQuoteChild): TripAllocation[] { return state.allocations.filter(row => row.offerId === offer.id && (!child || row.childId === child.childId)); }
 function paidMinor(state: TripState, offer: TripOffer, child?: TripQuoteChild): number { return sum(offerAllocations(state, offer, child).map(row => row.amountMinor)); }
-export function dueMinor(state: TripState, offer: TripOffer): number { return sum(offer.children.filter(activeChild).map(child => Math.max(0, child.amountMinor - paidMinor(state, offer, child)))); }
+export function dueMinor(state: TripState, offer: TripOffer): number { return sum(paymentOffers(state, offer).flatMap(component => component.children.filter(activeChild).map(child => Math.max(0, child.amountMinor - paidMinor(state, component, child))))); }
 export function householdCreditMinor(state: TripState, householdId: string): number { return sum(state.creditLedger.filter(row => row.householdId === householdId).map(row => row.amountMinor)); }
 function nonpayingIds(item: TripDeparture): string[] { return [...(item.sonAttending ? ['organizer-son'] : []), ...item.otherNonpayingChildren.map(row => row.id)]; }
 
@@ -86,13 +90,33 @@ export function projectTripState(state: TripState, actor: TripActor): TripState 
   result.departures = result.departures.filter(row => departures.has(row.id)).map(row => ({ ...row, attendance: row.attendance.filter(item => childIds.has(item.childId)), ownerResourceId: '', transport: { ...row.transport, vehicleId: '' }, otherNonpayingChildren: [] }));
   result.receipts = result.receipts.filter(row => row.householdId === family.id).map(row=>({...row,...(row.creditResolutions?{creditResolutions:row.creditResolutions.map(resolution=>({...resolution,note:'',ownerAccountId:''}))}:{})})); result.allocations = result.allocations.filter(row => row.householdId === family.id); result.creditLedger = result.creditLedger.filter(row => row.householdId === family.id);
   result.waitlist=result.waitlist.filter(row=>row.householdId===family.id).map(row=>({...row,note:''}));
+  result.weekBundles = (result.weekBundles ?? []).filter(row => row.householdId === family.id);
+  result.weeks = (result.weeks ?? []).filter(row => row.published);
   return result;
+}
+
+function assertSundaySchedule(state: TripState, item: TripDeparture): void {
+  const date = nyDate(item.departureAt);
+  if (!sunday(date)) return;
+  const active = (row: TripDeparture) => row.status !== 'cancelled' && (row.operationalReady || row.published === true || row.status === 'confirmed' || state.offers.some(offer => offer.departureId === row.id && offer.children.some(activeChild)));
+  if (active(item)) ensure(!state.departures.some(other => other.id !== item.id && nyDate(other.departureAt) === date && active(other)));
+}
+function assertCatalogueTiming(item: TripDeparture): void {
+  if (item.kind === 'local') {
+    ensure(item.catalogueId === STANDARD_CATALOGUE_ID, 'INVALID_REQUEST');
+    ensure(ms(item.fishingEndAt) - ms(item.fishingStartAt) === 360 * 60000 && ms(item.returnAt) - ms(item.departureAt) === 480 * 60000, 'INVALID_REQUEST');
+  }
 }
 
 function checkDeparture(state: TripState, item: TripDeparture, oldId?: string): void {
   const start = ms(item.departureAt), end = ms(item.returnAt), fishingStart = ms(item.fishingStartAt), fishingEnd = ms(item.fishingEndAt);
   ensure([start, end, fishingStart, fishingEnd].every(Number.isFinite) && start <= fishingStart && fishingStart < fishingEnd && fishingEnd <= end, 'INVALID_REQUEST');
-  ensure(sunday(nyDate(item.departureAt)), 'INVALID_REQUEST');
+  const date = nyDate(item.departureAt);
+  ensure(sunday(date) || validDate(item.configuredDate ?? '') && item.configuredDate === date && item.season !== undefined, 'INVALID_REQUEST');
+  if (item.configuredDate !== undefined) ensure(item.configuredDate === date && validDate(item.configuredDate), 'INVALID_REQUEST');
+  ensure(item.kind === 'local' ? item.catalogueId === STANDARD_CATALOGUE_ID : item.catalogueId === 'keys-v1', 'INVALID_REQUEST');
+  if (item.operationalReady || item.published) assertCatalogueTiming(item);
+  assertSundaySchedule(state, item);
   ensure(item.kind !== 'local' || item.activityChildLimit <= 10 && item.desiredChildLimit <= 10, 'INVALID_REQUEST');
   ensure(item.kind !== 'keys' || item.desiredChildLimit <= 15, 'INVALID_REQUEST');
   ensure(new Set(item.otherNonpayingChildren.map(row => row.id)).size === item.otherNonpayingChildren.length, 'INVALID_REQUEST');
@@ -102,7 +126,8 @@ function checkDeparture(state: TripState, item: TripDeparture, oldId?: string): 
     ensure(item.transport.driverAdults >= 1 && item.transport.totalSeats > item.transport.driverAdults + item.transport.otherAdults, 'INVALID_REQUEST');
     ensure(departureCapacity(state, item).minimumFeasible, 'INVALID_REQUEST');
   }
-  for (const other of state.departures.filter(row => row.id !== oldId && row.status !== 'cancelled')) if (overlaps(item, other)) {
+  const scheduled = (row: TripDeparture) => row.operationalReady || row.published === true || state.offers.some(offer => offer.departureId === row.id && offer.children.some(activeChild));
+  for (const other of state.departures.filter(row => row.id !== oldId && row.status !== 'cancelled')) if (scheduled(item) && scheduled(other) && overlaps(item, other)) {
     ensure(item.ownerResourceId !== other.ownerResourceId && item.transport.vehicleId !== other.transport.vehicleId);
     ensure(!nonpayingIds(item).some(id => nonpayingIds(other).includes(id)));
   }
@@ -111,20 +136,32 @@ function offerable(state: TripState, item: TripDeparture, now: Date): void {
   ensure(item.status === 'draft' || item.status === 'confirmed');
   ensure(ms(item.departureAt) > now.getTime() && item.operationalReady && item.pickupHub.permissionConfirmed && item.transport.verified && item.transport.driverAdults >= 1);
   ensure(departureCapacity(state, item).minimumFeasible);
+  assertCatalogueTiming(item); assertSundaySchedule(state, item);
 }
-function blockedPaymentRoute(offer: TripOffer): boolean { return offer.paymentUnknown || Boolean(offer.cardOrder && !offer.invoice) || offer.invoice !== null && (!['paid', 'void'].includes(offer.invoice.status) || !offer.invoice.allPaymentsReconciled); }
-function refreshOffer(state: TripState, offer: TripOffer): void {
+function blockedPaymentRoute(state: TripState, offer: TripOffer): boolean { const anchor = paymentAnchor(state, offer); return anchor.paymentUnknown || Boolean(anchor.cardOrder && !anchor.invoice) || anchor.invoice !== null && (!['paid', 'void'].includes(anchor.invoice.status) || !anchor.invoice.allPaymentsReconciled); }
+function unappliedPayment(state: TripState, offer: TripOffer): boolean { return state.receipts.some(row => row.offerId === paymentAnchor(state, offer).id && row.unappliedMinor > 0); }
+function refreshOneOffer(state: TripState, offer: TripOffer): void {
   for (const child of offer.children) {
     if (child.status === 'cancelled' || child.cancellationReceivedAt || child.status === 'reconciliation_required') continue;
     child.status = offer.acceptedAt && paidMinor(state, offer, child) >= child.amountMinor ? 'confirmed' : 'held';
   }
-  if (offer.paymentUnknown || state.receipts.some(row => row.offerId === offer.id && row.unappliedMinor > 0)) offer.status = 'reconciliation_required';
+  if (paymentAnchor(state, offer).paymentUnknown || unappliedPayment(state, offer)) offer.status = 'reconciliation_required';
   else if (offer.children.every(row => row.status === 'cancelled')) offer.status = offer.expirationRequestedAt ? 'expired' : 'cancelled';
   else if (offer.children.some(row => row.status === 'reconciliation_required')) offer.status = 'reconciliation_required';
   else if (offer.children.filter(activeChild).every(row => row.status === 'confirmed')) offer.status = 'confirmed';
   else if (paidMinor(state, offer) > 0) offer.status = 'partially_paid';
   else if (offer.acceptedAt) offer.status = 'accepted';
   else offer.status = offer.deliveryState === 'sent' ? 'offered' : offer.deliveryState === 'unknown' ? 'reconciliation_required' : 'pending_delivery';
+}
+function refreshOffer(state: TripState, offer: TripOffer): void {
+  const components = bundleOffers(state, offer); for (const component of components) refreshOneOffer(state, component);
+  if (!offer.weekBundleId) return;
+  const anchor = paymentAnchor(state, offer), children = components.flatMap(row => row.children), active = children.filter(activeChild);
+  if (anchor.paymentUnknown || unappliedPayment(state, anchor) || children.some(child => child.status === 'reconciliation_required')) anchor.status = 'reconciliation_required';
+  else if (!active.length) anchor.status = anchor.expirationRequestedAt ? 'expired' : 'cancelled';
+  else if (active.every(child => child.status === 'confirmed')) anchor.status = 'confirmed';
+  else if (components.some(component => paidMinor(state, component) > 0)) anchor.status = 'partially_paid';
+  else if (anchor.acceptedAt) anchor.status = 'accepted';
 }
 function restoreCredit(state: TripState, offer: TripOffer, child: TripQuoteChild, context: TripCommandContext): number {
   const allocations = offerAllocations(state, offer, child).filter(row => !row.restoredAt);
@@ -138,22 +175,24 @@ function restoreCredit(state: TripState, offer: TripOffer, child: TripQuoteChild
 }
 function finalizeCancellation(state: TripState, offer: TripOffer, child: TripQuoteChild, context: TripCommandContext, discretionaryCredit?: boolean): void {
   if (child.cancellationFinalizedAt && discretionaryCredit === undefined) return;
-  ensure(!blockedPaymentRoute(offer));
-  ensure(!state.receipts.some(row => row.offerId === offer.id && row.unappliedMinor > 0));
+  ensure(!blockedPaymentRoute(state, offer));
+  ensure(!unappliedPayment(state, offer));
   const received = child.cancellationReceivedAt ?? context.now.toISOString();
   const timely = child.cancellationReason === 'parent' && ms(offer.snapshot.departureAt) - ms(received) >= 24 * 3600_000;
   if (discretionaryCredit === true || discretionaryCredit === undefined && timely) restoreCredit(state, offer, child, context);
   child.status = 'cancelled'; child.cancellationFinalizedAt ??= context.now.toISOString();
 }
 function finalizePending(state: TripState, offer: TripOffer, context: TripCommandContext): void {
-  if (blockedPaymentRoute(offer) || state.receipts.some(row => row.offerId === offer.id && row.unappliedMinor > 0)) return;
-  for (const child of offer.children.filter(row => row.cancellationReceivedAt && !row.cancellationFinalizedAt)) {
-    if (child.cancellationReason === 'parent') finalizeCancellation(state, offer, child, context);
-  }
-  if (offer.expirationRequestedAt) for (const child of offer.children.filter(activeChild)) {
-    if (child.status === 'confirmed') continue;
-    if (paidMinor(state, offer, child) > 0) { child.status = 'reconciliation_required'; continue; }
-    child.status = 'cancelled'; child.cancellationFinalizedAt = context.now.toISOString();
+  if (blockedPaymentRoute(state, offer) || unappliedPayment(state, offer)) return;
+  for (const component of bundleOffers(state, offer)) {
+    for (const child of component.children.filter(row => row.cancellationReceivedAt && !row.cancellationFinalizedAt)) {
+      if (child.cancellationReason === 'parent') finalizeCancellation(state, component, child, context);
+    }
+    if (component.expirationRequestedAt) for (const child of component.children.filter(activeChild)) {
+      if (child.status === 'confirmed') continue;
+      if (paidMinor(state, component, child) > 0) { child.status = 'reconciliation_required'; continue; }
+      child.status = 'cancelled'; child.cancellationFinalizedAt = context.now.toISOString();
+    }
   }
   refreshOffer(state, offer);
 }
@@ -167,15 +206,16 @@ export function closeUnissuedCardOrder(state: TripState, offer: TripOffer, owner
 }
 function addAllocation(state: TripState, offer: TripOffer, amount: number, source: 'receipt' | 'credit', sourceId: string, context: TripCommandContext, receivedAt?:string): number {
   let remainder = amount;
-  for (const child of offer.children) {
+  for (const component of paymentOffers(state, offer)) for (const child of component.children) {
     if (!activeChild(child) || child.cancellationReceivedAt && (!receivedAt || child.cancellationFinalizedAt || ms(receivedAt)>ms(child.cancellationReceivedAt))) continue;
-    const allocated = Math.min(remainder, Math.max(0, child.amountMinor - paidMinor(state, offer, child)));
-    if (allocated > 0) state.allocations.push({ id: context.newId(), householdId: offer.householdId, offerId: offer.id, childId: child.childId, amountMinor: allocated, source, sourceId, restoredAt: null });
+    const allocated = Math.min(remainder, Math.max(0, child.amountMinor - paidMinor(state, component, child)));
+    if (allocated > 0) state.allocations.push({ id: context.newId(), householdId: component.householdId, offerId: component.id, childId: child.childId, amountMinor: allocated, source, sourceId, restoredAt: null });
     remainder -= allocated;
   }
   return remainder;
 }
 function recordReceipt(state: TripState, offer: TripOffer, input: { source: 'cash' | 'stripe'; paymentKey: string; providerEventId?: string; amountMinor: number; receivedAt: string }, context: TripCommandContext): { receiptId: string; replayed: boolean } {
+  ensure(paymentAnchor(state, offer).id === offer.id, 'INVALID_REQUEST');
   const existing = state.receipts.find(row => row.paymentKey === input.paymentKey || input.providerEventId && row.providerEvents.includes(input.providerEventId));
   if (existing) {
     ensure(existing.paymentKey === input.paymentKey && existing.offerId === offer.id && existing.amountMinor === input.amountMinor);
@@ -186,7 +226,7 @@ function recordReceipt(state: TripState, offer: TripOffer, input: { source: 'cas
   // after acceptance cannot predate delivery merely because its timestamp was
   // rounded down within that same second. Deadlines/cancellation stay exact.
   const sentLowerBound=offer.sentAt?(input.source==='stripe'?Math.floor(ms(offer.sentAt)/1000)*1000:ms(offer.sentAt)):Infinity;
-  const late = !offer.sentAt || !offer.paymentDeadline || ms(input.receivedAt) < sentLowerBound || ms(input.receivedAt) > ms(offer.paymentDeadline) || offer.expirationRequestedAt && ms(input.receivedAt)>ms(offer.expirationRequestedAt) || offer.children.every(row => !activeChild(row));
+  const late = !offer.sentAt || !offer.paymentDeadline || ms(input.receivedAt) < sentLowerBound || ms(input.receivedAt) > ms(offer.paymentDeadline) || offer.expirationRequestedAt && ms(input.receivedAt)>ms(offer.expirationRequestedAt) || paymentOffers(state, offer).every(component => component.children.every(row => !activeChild(row)));
   const id = context.newId(), remainder = late || offer.paymentUnknown ? input.amountMinor : addAllocation(state, offer, input.amountMinor, 'receipt', id, context,input.receivedAt);
   state.receipts.push({ id, householdId: offer.householdId, offerId: offer.id, source: input.source, paymentKey: input.paymentKey, amountMinor: input.amountMinor, unappliedMinor: remainder, receivedAt: input.receivedAt, providerEvents: input.providerEventId ? [input.providerEventId] : [], resolution: remainder > 0 ? 'reconciliation_required' : 'allocated' });
   if (remainder > 0) offer.status = 'reconciliation_required';
@@ -258,7 +298,8 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
   } else if (command.type === 'availability.save') {
     const family = parent ?? fail('FORBIDDEN'), child = family.children.find(row => row.id === command.childId) ?? fail('NOT_FOUND');
     ensure(isCurrentTripChildEligible(child), 'INVALID_REQUEST');
-    ensure(command.options.every(row => sunday(row.date)), 'INVALID_REQUEST');
+    ensure(command.options.every(row => sunday(row.date) || validDate(row.date) && state.departures.some(item =>
+      isTripDeparturePublished(item) && item.configuredDate === row.date && nyDate(item.departureAt) === row.date && item.kind === row.kind)), 'INVALID_REQUEST');
     ensure(new Set(command.options.map(row => `${row.date}:${row.kind}`)).size === command.options.length, 'INVALID_REQUEST');
     const existing = command.requestId ? family.availability.find(row => row.id === command.requestId) ?? fail('NOT_FOUND') : undefined;
     if (existing) ensure(existing.childId === command.childId, 'INVALID_REQUEST');
@@ -287,13 +328,80 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const family = parent ?? fail('FORBIDDEN'), interest = family.seasonal.find(row => row.season === command.season && row.year === command.year) ?? fail('NOT_FOUND'); interest.status = 'withdrawn'; touched.add(family.id); reply.id = interest.id;
   } else if (command.type === 'prices.update') {
     ensure(command.local.siblingMinor <= command.local.firstMinor && command.keys.siblingMinor <= command.keys.firstMinor, 'INVALID_REQUEST');
+    ensure(command.local.firstMinor === STANDARD_TRIP_PRICES.firstMinor && command.local.siblingMinor === STANDARD_TRIP_PRICES.siblingMinor, 'INVALID_REQUEST');
     state.prices = { local: command.local, keys: command.keys }; state.priceVersion++;
   } else if (command.type === 'departure.save') {
     const old = command.departureId ? departure(state, command.departureId) : undefined;
     if (old) ensure(old.status === 'draft' && !state.offers.some(row => row.departureId === old.id && row.children.some(activeChild)));
-    const value: TripDeparture = { ...command.departure, id: old?.id ?? nextId(), timeZone: TRIP_TIME_ZONE, status: 'draft', revision: (old?.revision ?? 0) + 1, attendance: old?.attendance ?? [] };
+    const value: TripDeparture = { ...command.departure, catalogueId: command.departure.catalogueId ?? (command.departure.kind === 'local' ? STANDARD_CATALOGUE_ID : 'keys-v1'), published: command.departure.published ?? false,
+      id: old?.id ?? nextId(), timeZone: TRIP_TIME_ZONE, status: 'draft', revision: (old?.revision ?? 0) + 1, attendance: old?.attendance ?? [] };
     checkDeparture(state, value, old?.id);
     if (old) Object.assign(old, value); else state.departures.push(value); reply.id = value.id;
+  } else if (command.type === 'departure.publish') {
+    const item = departure(state, command.departureId); ensure(item.status === 'draft' || item.status === 'confirmed');
+    if (command.published) { assertCatalogueTiming(item); ensure(item.configuredDate === nyDate(item.departureAt) || sunday(nyDate(item.departureAt)), 'INVALID_REQUEST'); }
+    item.published = command.published; assertSundaySchedule(state, item); item.revision++; reply.id = item.id;
+  } else if (command.type === 'departure.archive') {
+    const item = departure(state, command.departureId); ensure(item.status === 'draft' && !state.offers.some(offer => offer.departureId === item.id && offer.children.some(activeChild)));
+    item.published = false; item.status = 'cancelled'; item.revision++; reply.id = item.id;
+  } else if (command.type === 'week.save') {
+    const existing = command.weekId ? state.weeks?.find(row => row.id === command.weekId) ?? fail('NOT_FOUND') : undefined;
+    const week: TripWeek = { ...command.week, id: existing?.id ?? nextId(), revision: (existing?.revision ?? 0) + 1 };
+    weekComponents(state, week);
+    if (existing) Object.assign(existing, week); else (state.weeks ??= []).push(week); reply.id = week.id;
+  } else if (command.type === 'week.request') {
+    const family = parent ?? fail('FORBIDDEN'), week = state.weeks?.find(row => row.id === command.weekId && row.published) ?? fail('NOT_FOUND');
+    const components = weekComponents(state, week); ensure(components.length === week.componentCount && components.every(component => ms(component.departureAt) > context.now.getTime()));
+    ensure(command.childIds.every(id => family.children.some(child => child.id === id)), 'NOT_FOUND');
+    ensure(command.childIds.every(id => { const child = family.children.find(row => row.id === id)!; return isCurrentTripChildEligible(child) && components.every(component => child.mediaUse === (component.mediaGroup === 'yes')); }), 'INVALID_REQUEST');
+    const existing = family.weekInterests?.find(row => row.weekId === week.id), history = existing?.history ?? [];
+    if (existing) history.push({ weekRevision: existing.weekRevision, dates: existing.dates, childIds: existing.childIds, status: existing.status, note: existing.note, replacedAt: now });
+    const interest = { id: existing?.id ?? nextId(), weekId: week.id, weekRevision: week.revision, title: week.title, startDate: week.startDate,
+      dates: components.map(component => nyDate(component.departureAt)), childIds: command.childIds, status: 'interested' as const, note: command.note, requestedAt: existing?.requestedAt ?? now, history };
+    if (existing) Object.assign(existing, interest); else (family.weekInterests ??= []).push(interest); touched.add(family.id); reply.id = interest.id;
+  } else if (command.type === 'week.withdraw') {
+    const family = parent ?? fail('FORBIDDEN'), interest = family.weekInterests?.find(row => row.id === command.interestId) ?? fail('NOT_FOUND');
+    if (interest.status !== 'withdrawn') interest.history.push({ weekRevision: interest.weekRevision, dates: interest.dates, childIds: interest.childIds, status: interest.status, note: interest.note, replacedAt: now });
+    interest.status = 'withdrawn'; touched.add(family.id); reply.id = interest.id;
+  } else if (command.type === 'week.offer.prepare') {
+    const week = state.weeks?.find(row => row.id === command.weekId) ?? fail('NOT_FOUND'), components = weekComponents(state, week, true);
+    const bundleId = nextId(), family = household(state, command.householdId); ensure(command.childIds.length <= 2, 'INVALID_REQUEST');
+    ensure(!command.meetingIds || Object.keys(command.meetingIds).every(id => week.departureIds.includes(id)), 'INVALID_REQUEST');
+    let working = state; const prepared: TripOffer[] = [];
+    for (const item of components) {
+      ensure(sum(working.offers.filter(offer => offer.departureId === item.id && offer.householdId === family.id).map(offer => offer.children.filter(activeChild).length)) + command.childIds.length <= 2, 'INVALID_REQUEST');
+      const sub = applyTripCommand(working, actor, { type: 'offer.prepare', operationId: nextId(), expectedRevision: working.revision,
+        departureId: item.id, householdId: family.id, childIds: command.childIds, ownerNote: command.ownerNote, requestBindings: [],
+        ...(command.meetingIds?.[item.id] ? { meetingId: command.meetingIds[item.id] } : {}) }, ctx);
+      working = sub.state;
+      prepared.push(working.offers.find(offer => offer.id === sub.reply.offerId)!);
+    }
+    // Inner reducers clone state. Resolve every component in the final clone.
+    const componentOffers = prepared.map(offer => working.offers.find(row => row.id === offer.id)!);
+    for (const offer of componentOffers) {
+      const price = week.prices!.find(row => row.departureId === offer.departureId)!;
+      offer.weekBundleId = bundleId;
+      offer.snapshot.packageComponent = { bundleId, weekTitle: week.title, firstMinor: price.firstMinor, secondMinor: price.secondMinor, cancellationBasis: 'actual_component_paid_value' };
+      for (const child of offer.children) child.amountMinor = child.fareTier === 'first' ? price.firstMinor : price.secondMinor;
+    }
+    ensure(sum(componentOffers.flatMap(offer => offer.children.map(child => child.amountMinor))) <= 100_000_000, 'INVALID_REQUEST');
+    const anchor = componentOffers[0]!;
+    const bundle: TripWeekBundle = { id: bundleId, version: TRIP_WEEK_VERSION, quoteId: anchor.quoteId, householdId: family.id,
+      weekId: week.id, weekRevision: week.revision, title: week.title, startDate: week.startDate, paymentOfferId: anchor.id,
+      componentOfferIds: componentOffers.map(offer => offer.id), components: componentOffers.map(offer => ({ ...week.prices!.find(row => row.departureId === offer.departureId)!, offerId: offer.id, date: offer.snapshot.date })),
+      terms: structuredClone(week.terms!), createdAt: now };
+    (working.weekBundles ??= []).push(bundle); Object.assign(state, working);
+    reply = { bundleId, offerId: anchor.id, offerIds: bundle.componentOfferIds, householdId: family.id, status: 'pending_delivery' };
+  } else if (command.type === 'week.accept') {
+    const bundle = state.weekBundles?.find(row => row.id === command.bundleId && row.householdId === parent?.id) ?? fail('NOT_FOUND');
+    ensure(command.quoteId === bundle.quoteId && command.components.length === bundle.componentOfferIds.length && new Set(command.components.map(row => row.offerId)).size === command.components.length &&
+      command.components.every(row => bundle.componentOfferIds.includes(row.offerId)), 'INVALID_REQUEST');
+    let working = state;
+    for (const component of command.components) {
+      const family = household(working, bundle.householdId);
+      working = applyTripCommand(working, actor, { type: 'offer.accept', operationId: nextId(), expectedRevision: family.revision, ...component }, { ...ctx, weekBundleId: bundle.id }).state;
+    }
+    Object.assign(state, working); reply = { bundleId: bundle.id, offerId: bundle.paymentOfferId, offerIds: bundle.componentOfferIds, status: state.offers.find(row => row.id === bundle.paymentOfferId)!.status };
   } else if (command.type === 'departure.confirm') {
     const item = departure(state, command.departureId); offerable(state, item, context.now); const capacity = departureCapacity(state, item);
     ensure(capacity.paidChildren >= item.minimumPaid && capacity.occupiedPayingChildren <= capacity.maximumPayingChildren); item.status = 'confirmed'; item.revision++; reply.id = item.id;
@@ -318,25 +426,34 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     ensure(departureCapacity(state, item).availablePayingChildren >= children.length);
     for (const child of children) for (const previous of state.offers) if (previous.children.some(row => row.childId === child.id && activeChild(row))) ensure(!overlaps(item, previous.snapshot));
     const existingSiblings = sum(state.offers.filter(row => row.departureId === item.id && row.householdId === family.id).map(row => row.children.filter(activeChild).length));
+    if (item.kind === 'local') ensure(existingSiblings + children.length <= 2, 'INVALID_REQUEST');
     const price = state.prices[item.kind], id = nextId();
+    if (item.kind === 'local') ensure(price.firstMinor === STANDARD_TRIP_PRICES.firstMinor && price.siblingMinor === STANDARD_TRIP_PRICES.siblingMinor);
     const offer: TripOffer = {
       id, quoteId: nextId(), householdId: family.id, departureId: item.id, priceVersion: state.priceVersion,
-      snapshot: { kind: item.kind, date: nyDate(item.departureAt), pickupHubId: item.pickupHub.id, pickupHubLabel: item.pickupHub.label, departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
+      snapshot: { catalogue: item.kind === 'local' ? { ...STANDARD_TRIP_TERMS } : { version: TRIP_CATALOGUE_VERSION, id: 'keys-v1', fishingMinutes: (ms(item.fishingEndAt) - ms(item.fishingStartAt)) / 60000,
+        overallMinutes: (ms(item.returnAt) - ms(item.departureAt)) / 60000 }, ...(item.season ? { season: item.season } : {}),
+        kind: item.kind, date: nyDate(item.departureAt), pickupHubId: item.pickupHub.id, pickupHubLabel: item.pickupHub.label, departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
       children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), fareTier: existingSiblings + index === 0 ? 'first' : 'sibling', amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
       deliveryState: 'pending_delivery', preparedAt: now, sentAt: null, paymentDeadline: null, acceptedAt: null, status: 'pending_delivery', invoice: null, paymentUnknown: false, expirationRequestedAt: null, ownerNote: command.ownerNote, exceptions: [],
     };
     state.offers.push(offer); touched.add(family.id); reply = { id, offerId: id, status: offer.status };
   } else if (command.type === 'delivery.record_sent') {
     const offer = targetOffer(); ensure(offer.deliveryState === 'pending_delivery' || offer.deliveryState === 'unknown');
-    ensure(offer.children.some(activeChild) && !offer.children.some(row => row.cancellationReceivedAt));
+    ensure(paymentAnchor(state, offer).id === offer.id, 'INVALID_REQUEST');
+    const components = paymentOffers(state, offer);
+    ensure(components.every(component => component.children.some(activeChild) && !component.children.some(row => row.cancellationReceivedAt)));
     const sentAt = ms(command.sentAt), departureAt = ms(offer.snapshot.departureAt);
     ensure(sentAt >= ms(offer.preparedAt) && sentAt <= context.now.getTime() && sentAt < departureAt, 'INVALID_REQUEST');
     const deadline = command.shortNoticeDeadline ? ms(command.shortNoticeDeadline) : sentAt + 48 * 3600_000;
     ensure(deadline > context.now.getTime() && deadline > sentAt && deadline <= departureAt && deadline <= sentAt + 48 * 3600_000, 'INVALID_REQUEST');
-    offer.deliveryState = 'sent'; offer.sentAt = new Date(sentAt).toISOString(); offer.paymentDeadline = new Date(deadline).toISOString(); refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status };
-  } else if (command.type === 'delivery.record_unknown') { const offer = targetOffer(); ensure(offer.deliveryState !== 'sent'); offer.deliveryState = 'unknown'; offer.status = 'reconciliation_required'; reply = { offerId: offer.id, status: offer.status };
+    for (const component of components) { component.deliveryState = 'sent'; component.sentAt = new Date(sentAt).toISOString(); component.paymentDeadline = new Date(deadline).toISOString(); }
+    refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status };
+  } else if (command.type === 'delivery.record_unknown') { const offer = targetOffer(); ensure(paymentAnchor(state, offer).id === offer.id && offer.deliveryState !== 'sent'); for (const component of paymentOffers(state, offer)) { component.deliveryState = 'unknown'; component.status = 'reconciliation_required'; } reply = { offerId: offer.id, status: offer.status };
   } else if (command.type === 'offer.accept') {
     const offer = targetOffer(); ensure(actor.role === 'parent', 'FORBIDDEN');
+    ensure(!offer.weekBundleId || context.weekBundleId === offer.weekBundleId, 'FORBIDDEN');
+    if (!offer.acceptedAt) assertSundaySchedule(state, departure(state, offer.departureId));
     ensure(offer.deliveryState === 'sent' && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline) && !offer.expirationRequestedAt && !offer.children.some(row => row.cancellationReceivedAt));
     ensure(command.quoteId === offer.quoteId && command.acceptedDate === offer.snapshot.date && command.pickupHubId === offer.snapshot.pickupHubId, 'INVALID_REQUEST');
     for (const child of offer.children) for (const requestId of child.requestGroupIds) {
@@ -344,12 +461,12 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     }
     offer.acceptedAt ??= now; refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status };
   } else if (command.type === 'offer.apply_credit') {
-    const offer = targetOffer(); ensure(offer.acceptedAt && !blockedPaymentRoute(offer) && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline) && !offer.expirationRequestedAt);
+    const offer = targetOffer(); ensure(paymentAnchor(state, offer).id === offer.id && paymentOffers(state, offer).every(component => component.acceptedAt && !component.expirationRequestedAt && !component.children.some(child => child.cancellationReceivedAt)) && !blockedPaymentRoute(state, offer) && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline));
     ensure(command.amountMinor <= householdCreditMinor(state, offer.householdId) && command.amountMinor <= dueMinor(state, offer));
     const ledgerId = nextId(), before = state.allocations.length; ensure(addAllocation(state, offer, command.amountMinor, 'credit', ledgerId, ctx) === 0);
     state.creditLedger.push({ id: ledgerId, householdId: offer.householdId, amountMinor: -command.amountMinor, kind: 'credit_spent', offerId: offer.id, childId: null, allocationIds: state.allocations.slice(before).map(row => row.id), at: now }); refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status, creditMinor: householdCreditMinor(state, offer.householdId) };
   } else if (command.type === 'invoice.attach') {
-    const offer = targetOffer(); ensure(!offer.cardOrder && !offer.invoice && offer.acceptedAt && offer.deliveryState === 'sent' && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline) && !offer.expirationRequestedAt);
+    const offer = targetOffer(); ensure(paymentAnchor(state, offer).id === offer.id && !offer.cardOrder && !offer.invoice && paymentOffers(state, offer).every(component => component.acceptedAt && !component.expirationRequestedAt) && offer.deliveryState === 'sent' && offer.paymentDeadline && context.now.getTime() <= ms(offer.paymentDeadline));
     const url = new URL(command.url); ensure(url.protocol === 'https:' && url.hostname === 'invoice.stripe.com' && !url.username && !url.password && !url.hash && !url.port, 'INVALID_REQUEST');
     ensure(command.amountMinor === dueMinor(state, offer) && !state.offers.some(row => row.invoice?.id === command.invoiceId));
     offer.invoice = { id: command.invoiceId, url: command.url, amountMinor: command.amountMinor, customerId:command.customerId,customerEmailBlind:command.customerEmailBlind,status: 'open', allPaymentsReconciled: false }; reply = { offerId: offer.id, status: offer.status };
@@ -388,7 +505,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     finalizePending(state,offer,ctx);refreshOffer(state,offer);reply={offerId:offer.id,status:offer.status};
   } else if(command.type==='receipt.resolve_credit'){
     const receipt=state.receipts.find(row=>row.id===command.receiptId)??fail('NOT_FOUND'),offer=offerFor(state,actor,receipt.offerId);
-    ensure(!blockedPaymentRoute(offer)&&command.amountMinor<=receipt.unappliedMinor);
+    ensure(!blockedPaymentRoute(state, offer)&&command.amountMinor<=receipt.unappliedMinor);
     const id=nextId();receipt.unappliedMinor-=command.amountMinor;receipt.resolution=receipt.unappliedMinor?'reconciliation_required':'allocated';
     (receipt.creditResolutions??=[]).push({id,amountMinor:command.amountMinor,ownerAccountId:actor.accountId,note:command.note,at:now});
     state.creditLedger.push({id,householdId:receipt.householdId,kind:'reconciliation_credit',amountMinor:command.amountMinor,offerId:offer.id,childId:null,allocationIds:[],receiptId:receipt.id,at:now});
@@ -399,7 +516,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
       const child = offer.children.find(row => row.childId === id) ?? fail('NOT_FOUND');
       if (child.status === 'cancelled') continue;
       child.cancellationReceivedAt ??= now; child.cancellationReason ??= command.reason;
-      if (blockedPaymentRoute(offer) || state.receipts.some(row => row.offerId === offer.id && row.unappliedMinor > 0) || command.reason === 'owner') child.status = 'reconciliation_required';
+      if (blockedPaymentRoute(state, offer) || unappliedPayment(state, offer) || command.reason === 'owner') child.status = 'reconciliation_required';
       else finalizeCancellation(state, offer, child, ctx);
     }
     refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status, creditMinor: householdCreditMinor(state, offer.householdId) };
@@ -408,14 +525,15 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     for (const id of command.childIds) { const child = offer.children.find(row => row.childId === id) ?? fail('NOT_FOUND'); ensure(child.cancellationReceivedAt || offer.expirationRequestedAt); finalizeCancellation(state, offer, child, ctx, command.grantCredit); }
     offer.exceptions.push({ at: now, actorAccountId: actor.accountId, childIds: command.childIds, grantCredit: command.grantCredit, note: command.note }); refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status, creditMinor: householdCreditMinor(state, offer.householdId) };
   } else if (command.type === 'offer.expire') {
-    const offer = targetOffer(); ensure(offer.paymentDeadline && context.now.getTime() > ms(offer.paymentDeadline)); offer.expirationRequestedAt ??= now;
-    if (blockedPaymentRoute(offer)) for (const child of offer.children.filter(row => row.status !== 'confirmed' && activeChild(row))) child.status = 'reconciliation_required';
+    const offer = targetOffer(); ensure(paymentAnchor(state, offer).id === offer.id && offer.paymentDeadline && context.now.getTime() > ms(offer.paymentDeadline));
+    for (const component of paymentOffers(state, offer)) component.expirationRequestedAt ??= now;
+    if (blockedPaymentRoute(state, offer)) for (const component of paymentOffers(state, offer)) for (const child of component.children.filter(row => row.status !== 'confirmed' && activeChild(row))) child.status = 'reconciliation_required';
     finalizePending(state, offer, ctx); refreshOffer(state, offer); reply = { offerId: offer.id, status: offer.status };
   } else fail('INVALID_REQUEST');
   if(command.type==='offer.prepare')for(const row of state.waitlist)if(row.departureId===command.departureId&&row.householdId===command.householdId&&command.childIds.includes(row.childId)&&row.status==='waiting'){row.status='offered';row.updatedAt=now;}
   for (const id of touched) household(state, id).revision++;
   state.revision++;
-  const relevant = actor.role === 'parent' ? (parent ?? state.households.find(row => row.ownerAccountId === actor.accountId)) : undefined;
+  const relevant = actor.role === 'parent' ? state.households.find(row => row.ownerAccountId === actor.accountId) : undefined;
   ensure(state.creditLedger.every(row => Number.isSafeInteger(row.amountMinor)) && state.households.every(row => householdCreditMinor(state, row.id) >= 0));
   return { state, reply: { ...reply, revision: relevant?.revision ?? state.revision } };
 }

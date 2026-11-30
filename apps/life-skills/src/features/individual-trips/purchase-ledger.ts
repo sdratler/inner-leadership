@@ -2,11 +2,24 @@ import 'server-only';
 import { AppError } from '../../lib/errors.ts';
 import { blindEmail } from '../identity/crypto.ts';
 import type { TripCommandContext, TripOffer, TripState } from './contract.ts';
-import { dueMinor, settleCardPayments } from './engine.ts';
+import { dueMinor, settleCardPayments, departureCapacity } from './engine.ts';
+import { paymentAnchor, paymentOffers } from './week-payment.ts';
+import { tripOfferLabel } from './catalogue.ts';
 import { verifyInvoiceBinding, type VerifiedTripInvoice } from './invoice-provider.ts';
 import type { TripInvoiceOrder } from './invoice-issuer.ts';
 
-export function cardOrderPayable(offer: TripOffer, now: Date): boolean {
+export function cardOrderPayable(offer: TripOffer, now: Date, state?: TripState): boolean {
+  if (offer.weekBundleId) {
+    if (!state || paymentAnchor(state, offer).id !== offer.id) return false;
+    if (!paymentOffers(state, offer).every(component => {
+      const departure = state.departures.find(row => row.id === component.departureId);
+      if (!departure || !['draft', 'confirmed'].includes(departure.status) || Date.parse(departure.departureAt) <= now.getTime() || !departure.operationalReady || !departure.transport.verified || !departure.pickupHub.permissionConfirmed) return false;
+      const capacity = departureCapacity(state, departure);
+      return component.acceptedAt && component.deliveryState === 'sent' && !component.expirationRequestedAt && !component.paymentUnknown &&
+        !component.children.some(child => child.status === 'cancelled' || child.cancellationReceivedAt || child.status === 'reconciliation_required') &&
+        capacity.occupiedPayingChildren <= capacity.maximumPayingChildren && capacity.minimumFeasible;
+    })) return false;
+  }
   return Boolean(offer.acceptedAt && offer.deliveryState === 'sent' && offer.paymentDeadline && Date.parse(offer.paymentDeadline) > now.getTime()
     && !offer.expirationRequestedAt && !offer.paymentUnknown && ['accepted', 'partially_paid'].includes(offer.status)
     && !offer.children.some(child => child.status !== 'cancelled' && child.cancellationReceivedAt));
@@ -16,16 +29,16 @@ export function buildInvoiceOrder(state: TripState, offer: TripOffer, workspaceI
   if (!offer.cardOrder || !offer.paymentDeadline) throw new AppError('CONFLICT');
   const base = {id:offer.cardOrder.id, workspaceId, householdId:offer.householdId, offerId:offer.id, quoteId:offer.quoteId, dueAt:offer.paymentDeadline};
   if (offer.cardOrder.selection) return {...base, ...structuredClone(offer.cardOrder.selection)};
-  const trip = offer.snapshot.kind === 'keys' ? 'Florida Keys fishing trip' : 'Local fishing trip';
-  const lines = offer.children.flatMap((child, index) => {
+  if (paymentAnchor(state, offer).id !== offer.id) throw new AppError('CONFLICT');
+  const lines = paymentOffers(state, offer).flatMap(component => component.children.flatMap((child, index) => {
     if (child.status === 'cancelled') return [];
-    const allocated = state.allocations.filter(row => row.offerId === offer.id && row.childId === child.childId)
+    const allocated = state.allocations.filter(row => row.offerId === component.id && row.childId === child.childId)
       .reduce((total, row) => total + row.amountMinor, 0);
     const amountMinor = Math.max(0, child.amountMinor - allocated);
     const fare = child.fareTier === 'first' ? 'First child' : child.fareTier === 'sibling' ? 'Sibling fare' : 'Child ' + (index + 1);
-    const description = trip + ' · ' + offer.snapshot.date + ' · ' + fare + (allocated ? ' (remaining balance)' : '');
+    const description = tripOfferLabel(component, 'en') + ' · ' + component.snapshot.date + ' · ' + fare + (component.weekBundleId ? ' · Week allocation' : '') + (allocated ? ' (remaining balance)' : '');
     return amountMinor ? [{ description, amountMinor }] : [];
-  });
+  }));
   if (!lines.length || lines.reduce((total, line) => total + line.amountMinor, 0) !== dueMinor(state, offer)) throw new AppError('CONFLICT');
   return {...base, email, lines};
 }
