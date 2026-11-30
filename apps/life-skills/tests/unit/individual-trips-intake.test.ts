@@ -85,6 +85,7 @@ describe('encrypted form-first intake and explicit native claim', () => {
   });
   it('restores through activation and ordinary fresh login, then atomically claims a delayed past-date form once', async () => {
     const saved = input(`synthetic-${randomUUID()}@example.invalid`); await registration().register(saved, randomUUID());
+    expect(await trips().hasFishingFamilyEntry(parent.actor)).toBe(false);
     expect(await count('ls_individual_trips.memberships')).toBe(0); advance(86400_000 * 2);
     await pruneAuthEphemera(f.store, f.config, f.clock);
     // Recovery after invitation expiry is explicit and leaves the saved form intact.
@@ -94,6 +95,8 @@ describe('encrypted form-first intake and explicit native claim', () => {
     const auth = new IdentityAuthService(f.store, f.config, f.clock), password = 'Synthetic restored password 2026!';
     await auth.consumePasswordToken('invite', token, password, randomUUID());
     const preauth = await auth.preauth(), login = await auth.login(saved.email, password, preauth.token, randomUUID()), actor = await new IdentitySessions(f.store, f.config, f.clock).actor(login.token);
+    await expect(trips().hasFishingFamilyEntry(parent.actor)).rejects.toMatchObject({code:'UNAUTHENTICATED'});
+    expect(await trips().hasFishingFamilyEntry(actor)).toBe(true);
     const before = await trips().pendingIntakes(actor); expect(before).toEqual({ drafts: [{ operationId: saved.operationId, intake: saved.intake }], revision: 0 });
     expect(await count('ls_individual_trips.state')).toBe(0);
     const request = claim(saved), first = await trips().claimIntake(actor, request);
@@ -101,6 +104,7 @@ describe('encrypted form-first intake and explicit native claim', () => {
     await expect(trips().claimIntake(actor, { ...request, childMapping: { [saved.intake.children[0]!.clientId]: randomUUID() } })).rejects.toMatchObject({ code: 'CONFLICT' });
     const reloaded = await trips().read(actor); expect(reloaded.households[0]!.profile).toEqual(saved.intake.profile); expect(reloaded.households[0]!.children).toHaveLength(1);
     expect(reloaded.households[0]!.availability[0]!.options).toEqual(saved.intake.availability[0]!.options); expect(reloaded.households[0]!.availability[0]!.childId).toBe(reloaded.households[0]!.children[0]!.id);
+    expect(await trips().hasFishingFamilyEntry(actor)).toBe(true);
     expect((await trips().pendingIntakes(actor)).drafts).toEqual([]); expect(await count('ls_individual_trips.operations')).toBe(1);
     expect(reloaded.offers).toEqual([]); expect(reloaded.receipts).toEqual([]); expect(await count('ls_cases.family_members')).toBe(0);
   });

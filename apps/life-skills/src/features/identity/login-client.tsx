@@ -74,7 +74,7 @@ const copy = {
 // Client-only form actions must be ready before their buttons accept input.
 const subscribeToHydration = () => () => undefined;
 
-export function LoginClient({ locale }: { locale: Locale }) {
+export function LoginClient({ locale, genericFishingEntry=false }: { locale: Locale; genericFishingEntry?:boolean }) {
   const router = useRouter();
   const query = useSearchParams();
   // Keep only in-memory entry context when the secret fragment is removed.
@@ -122,10 +122,11 @@ export function LoginClient({ locale }: { locale: Locale }) {
     }
     if (initialMode === "resend") return;
     void sessionInfo().then(current => {
-      const destination = tripSiteOwnerReturn(locale,current.role,loginReturnDestination(locale, current.role, requestedReturn),callerRef.current);
+      const destination = genericFishingEntry && current.role==='parent' ? `/${locale}/login?mode=continue`
+        : tripSiteOwnerReturn(locale,current.role,loginReturnDestination(locale, current.role, requestedReturn),callerRef.current);
       if (destination) router.replace(destination);
     }).catch(() => undefined);
-  }, [initialMode, locale, requestedReturn, router, t.token,entry.chatCaller]);
+  }, [initialMode, locale, requestedReturn, router, t.token,entry.chatCaller,genericFishingEntry]);
 
   async function login(form: FormData) {
     if (busy) return;
@@ -133,7 +134,8 @@ export function LoginClient({ locale }: { locale: Locale }) {
     try {
       await publicAuthAction("login", { email: form.get("email"), password: form.get("password") });
       const current = await sessionInfo();
-      const destination = tripSiteOwnerReturn(locale,current.role,loginReturnDestination(locale, current.role, requestedReturn),callerRef.current);
+      const destination = genericFishingEntry && current.role==='parent' ? `/${locale}/login?mode=continue`
+        : tripSiteOwnerReturn(locale,current.role,loginReturnDestination(locale, current.role, requestedReturn),callerRef.current);
       if (!destination) { setStatus(t.unsupported); return; }
       router.replace(destination); router.refresh();
     } catch (error) {
@@ -207,7 +209,7 @@ export function LoginClient({ locale }: { locale: Locale }) {
         <button className={styles.secondary} type="button" disabled={busy} onClick={() => { setMode("login"); setStatus(""); window.history.replaceState(null,'',`/${locale}/login?next=${encodeURIComponent('/'+locale+'/trips')}`); }}>{t.back}</button>
         <a className={styles.language} href="https://wa.me/13054278909" target="_blank" rel="noreferrer">{locale==='he'?'עדיין אין קישור? פנו לרב שלמה בוואטסאפ':'Still missing the email? WhatsApp Rabbi Shlomo'}</a>
       </form> : mode === "forgot" ? <form action={(form) => void requestReset(form)}>
-        <h1 id="login-title">{t.forgotTitle}</h1><p>{fishingEntry?(locale==='he'?'הזינו את כתובת הדוא״ל של חשבון האקדמיה לדיג שלכם.':'Enter the email address for your Fishing Academy account.'):t.forgotHelp}</p>
+        <h1 id="login-title">{t.forgotTitle}</h1><p>{(fishingEntry||genericFishingEntry)?(locale==='he'?'הזינו את כתובת הדוא״ל של חשבון האקדמיה לדיג שלכם.':'Enter the email address for your Fishing Academy account.'):t.forgotHelp}</p>
         <label>{t.email}<input name="email" type="email" required autoComplete="username" /></label>
         <button disabled={busy || !hydrated || resetAccepted} type="submit">{busy ? t.working : t.request}</button>
         <button className={styles.secondary} disabled={busy || !hydrated} type="button" onClick={() => { setPasswordVisible(false); setMode("login"); setStatus(""); }}>{t.back}</button>
@@ -218,6 +220,7 @@ export function LoginClient({ locale }: { locale: Locale }) {
         <button className={styles.passwordToggle} type="button" aria-controls="login-password" aria-pressed={passwordVisible} disabled={!hydrated} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? t.hidePassword : t.showPassword}</button>
         <button disabled={busy || !hydrated} type="submit">{busy ? t.working : t.signIn}</button>
         <button className={styles.secondary} disabled={busy || !hydrated} type="button" onClick={() => { setPasswordVisible(false); setMode("forgot"); setStatus(""); }}>{t.forgot}</button>
+        {genericFishingEntry && <Link className={styles.secondary} href={`/${locale}/login?mode=resend&next=${encodeURIComponent('/'+locale+'/trips')}`}>{resendLabel}</Link>}
         {fishingParentEntry && <button className={styles.secondary} type="button" disabled={busy || !hydrated} onClick={openRecovery}>{resendLabel}</button>}
       </form>}
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
