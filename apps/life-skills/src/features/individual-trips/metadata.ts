@@ -10,12 +10,12 @@ const hebrewTripAges = '\u20669–17\u2069';
 export const TRIP_LANDING_COPY = {
   en: {
     title: 'Fishing trips for boys ages 9–17 | Jewish Leadership Fishing Academy',
-    description: 'Explore South Florida fishing trips for boys ages 9–17 with Rabbi Shlomo. Parents can request preferred dates for free.',
+    description: 'Full-Day Fishing Trips for boys ages 9–17 with Rabbi Shlomo: about six fishing hours and eight hours overall. Request preferred dates for free.',
     invitation: 'Join Rabbi Shlomo for a South Florida fishing trip for boys ages 9–17. See past trips and request a date for free.',
   },
   he: {
     title: `טיולי דיג לבנים בגילי ${hebrewTripAges} | האקדמיה לדיג ולמנהיגות יהודית`,
-    description: `טיולי דיג בדרום פלורידה עם הרב שלמה לבנים בגילי ${hebrewTripAges}. הורים יכולים לבקש תאריכים מועדפים ללא עלות.`,
+    description: `טיולי דיג ליום שלם עם הרב שלמה לבנים בגילי ${hebrewTripAges}: כשש שעות דיג וכשמונה שעות בסך הכול. בקשת תאריכים מועדפים ללא עלות.`,
     invitation: `הצטרפו לטיול דיג עם הרב שלמה בדרום פלורידה לבנים בגילי ${hebrewTripAges}. צפו בטיולים קודמים ובקשו תאריך ללא עלות.`,
   },
 } as const;

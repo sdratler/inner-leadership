@@ -14,6 +14,7 @@ import type { TripDepartureInput, TripReply } from '../../src/features/individua
 import { dueMinor } from '../../src/features/individual-trips/engine.ts';
 import { publishedTripWeeks } from '../../src/features/individual-trips/week-catalogue.ts';
 import { deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION, type TripSettlementMailGrant } from '../../src/features/individual-trips/operational-mail.ts';
+import { blindEmail, unseal } from '../../src/features/identity/crypto.ts';
 
 let fx: Awaited<ReturnType<typeof tripDatabase>>, trips: IndividualTripStore, grants: TripSettlementMailGrant[];
 const network = vi.fn(async () => { throw Error('REAL_NETWORK_DENIED'); });
@@ -74,11 +75,43 @@ it('serializes competing SQL week holds, replays exactly once, and exposes only 
   const state = await trips.read(fx.owner.actor); expect(state.weekBundles).toHaveLength(1); expect(state.offers).toHaveLength(4);
   const own = await trips.read(winner === 0 ? fx.parent.actor : secondIdentity.actor), other = await trips.read(winner === 0 ? secondIdentity.actor : fx.parent.actor);
   expect(own.weekBundles).toHaveLength(1); expect(other.weekBundles).toHaveLength(0); expect(other.offers).toHaveLength(0);
+  expect(own.weeks).toEqual([]); expect(other.weeks).toEqual([]);
   const published = publishedTripWeeks(state, fx.clock.now(), state.households.find(row => row.id === first.householdId));
   expect(published).toHaveLength(1); expect(JSON.stringify(published)).not.toMatch(/guardianName|email|vehicleId|mediaGroup|Synthetic week child/);
   const ineligible = structuredClone(state.households[0]!); ineligible.children.forEach(child => { child.age = 8; });
   expect(publishedTripWeeks(state, fx.clock.now(), ineligible)).toEqual([]);
   expect((await fx.db.query('SELECT id FROM ls_individual_trips.operational_mail WHERE operation_id=$1', [inputs[winner]!.operationId])).rows).toHaveLength(1);
+});
+
+it('serializes a real one-Sunday activation across separate types and nonoverlapping resource labels', async () => {
+  const sunday = day('2026-12-13'), keys: TripDepartureInput = { ...day('2026-12-13'), kind: 'keys', catalogueId: 'keys-v1', ownerResourceId: 'renamed-owner', sonAttending: false,
+    departureAt: '2026-12-13T21:00:00Z', returnAt: '2026-12-14T03:00:00Z', fishingStartAt: '2026-12-13T22:00:00Z', fishingEndAt: '2026-12-14T02:00:00Z', transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'other-van' } };
+  const operations = [sunday, keys].map(departure => ({ type: 'departure.save', operationId: randomUUID(), expectedRevision: 0, departure }));
+  const result = await Promise.allSettled(operations.map(input => trips.execute(fx.owner.actor, input)));
+  expect(result.filter(row => row.status === 'fulfilled')).toHaveLength(1); expect(result.filter(row => row.status === 'rejected')).toHaveLength(1);
+  const state = await trips.read(fx.owner.actor), loser = result.findIndex(row => row.status === 'rejected');
+  await expect(trips.execute(fx.owner.actor, { ...operations[loser], operationId: randomUUID(), expectedRevision: state.revision })).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect((await trips.read(fx.owner.actor)).departures).toHaveLength(1);
+});
+
+it('binds newly finalized non-anchor cancellation mail to that exact day after verified invoice closure', async () => {
+  const { bundle, parent } = await preparedWeek(), state = await trips.read(fx.parent.actor), anchor = state.offers.find(row => row.id === bundle.paymentOfferId)!;
+  const amount = dueMinor(state, anchor), orderId = randomUUID(), emailBlind = blindEmail(fx.parent.email, fx.config.lookupKey);
+  await trips.withFamilyPurchase(fx.parent.actor, anchor.id, anchor.quoteId, (_state, offer, _email, now) => {
+    offer.cardOrder = { id: orderId, startedAt: now.toISOString(), emailBlind };
+    offer.invoice = { id: 'in_closureFixture', url: '', amountMinor: amount, customerId: 'cus_closureFixture', customerEmailBlind: emailBlind, status: 'open', allPaymentsReconciled: false };
+    return { changed: true, value: null };
+  });
+  const lastId = bundle.componentOfferIds.at(-1)!;
+  await command(fx.parent.actor, { type: 'booking.cancel', offerId: lastId, childIds: [parent.childIds[0]], reason: 'parent' });
+  const invoice: VerifiedTripInvoice = { id: 'in_closureFixture', object: 'invoice', livemode: false, currency: 'usd', customer: 'cus_closureFixture', customer_email: fx.parent.email, status: 'void', collection_method: 'send_invoice', total: amount, amount_due: amount, amount_paid: 0, amount_remaining: amount, amount_paid_off_stripe: 0, starting_balance: 0, hosted_invoice_url: null,
+    metadata: { fishing_workspace_id: fx.workspace, fishing_household_id: parent.householdId, fishing_offer_id: anchor.id, fishing_quote_id: anchor.quoteId, fishing_order_id: orderId }, payments: [] };
+  await trips.settlePurchase(invoice); await trips.settlePurchase(invoice); expect(grants).toHaveLength(1);
+  const row = (await fx.db.query<{ id: string; payload_ciphertext: string; kind: string }>('SELECT id,payload_ciphertext,kind FROM ls_individual_trips.operational_mail WHERE operation_id=$1', [grants[0]!.operationId])).rows[0]!;
+  const payload = JSON.parse(unseal(row.payload_ciphertext, `trip-mail:${fx.workspace}:${row.id}`, fx.config.keyring));
+  expect(row.kind).toBe('cancellation'); expect(payload.settlement.cancellationComponents).toEqual([expect.objectContaining({ offerId: lastId, childId: parent.childIds[0] })]);
+  await fx.store.transaction(tx => trips.assertSettlementMail(tx, payload.settlement));
+  expect((await trips.read(fx.parent.actor)).creditLedger).toHaveLength(0);
 });
 
 it('rolls back every day and operation if queue insertion fails after atomic preparation', async () => {

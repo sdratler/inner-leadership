@@ -103,7 +103,9 @@ describe('current-trip landing markup', () => {
     expect(markup).toContain('Jewish Leadership</span><span>Fishing Academy'); expect(markup).toContain('Torah Leadership'); expect(markup).toContain('Self-Governance'); expect(markup).toContain('Torah • Fishing • Self-Governance');
     expect(markup).toContain(`href="https://life-skills.bneineviimacademy.org/${locale}/trips"`); expect(markup).toContain('https://wa.me/13054278909?text=');
     expect(markup).not.toContain('tel:'); expect(markup).not.toContain('/_next/image'); expect(markup).not.toMatch(/650\/month|305-491-6674/);
-    for(const price of ['$150','$100','$300','$250'])expect(markup).toContain(price);
+    for(const price of ['150','100','300','250'])expect(markup).toContain(price);
+    expect(markup).toContain(locale === 'he' ? 'דולר' : '$');
+    expect(markup).not.toMatch(/Half.day|חצי יום/);
     expect(markup).toContain(locale === 'he' ? 'במהלך פסח' : 'during Pesach'); expect(markup).toContain(locale === 'he' ? 'אינן אישור או שמירת מקום' : 'do not confirm or hold a place');
     expect(markup).toContain('data-current-fishing-content');expect(markup).not.toContain('id="trip-gains-title"');expect(markup).not.toContain('id="trip-season-title"');
     expect(markup).toContain(encodeURIComponent(value.publicUrl)); expect(markup).toContain('role="status"');

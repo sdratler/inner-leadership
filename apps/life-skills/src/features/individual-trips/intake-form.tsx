@@ -36,6 +36,7 @@ export function TripIntakeForm({t,locale,disabled,onError,onSubmit}:FormProps & 
   }
   return <section id="family-registration" className={styles.card}>
     <SaveForm disabled={disabled} onError={onError} label={t('Save registration and email me a link','שמירת ההרשמה וקבלת קישור בדוא״ל')} onSave={save}>
+      <p className={styles.hint}>{t('Full-Day Fishing Trip: about six fishing hours and eight hours overall, with bait, rod use and transportation. $150 for the first child and $100 for the second child from the same household on that trip. Registration and date requests are free; you review an actual offer before purchase.', 'טיול דיג ליום שלם: כשש שעות דיג וכשמונה שעות בסך הכול, כולל פיתיון, חכות לשימוש והסעה. 150 דולר לילד הראשון ו־100 דולר לילד השני מאותו משק בית באותו טיול. ההרשמה ובקשות התאריכים בחינם; לפני רכישה תוצג הצעה ממשית.')}</p>
       <h2>{t('Parent or guardian','פרטי ההורה או האפוטרופוס')}</h2>
       <div className={styles.grid}>
         <Field label={t('Your full name','שם מלא')}><input name="guardianName" autoComplete="name" maxLength={120} required/></Field>
@@ -53,7 +54,7 @@ export function TripIntakeForm({t,locale,disabled,onError,onSubmit}:FormProps & 
           {child.dates.map((id,i)=><div key={id} className={styles.option}>
             <div className={styles.grid}>
               <Field label={t('Sunday date','יום ראשון')+' '+(i+1)}><input name={id+'-date'} type="date" min={minimum} step={7} required/></Field>
-              <Field label={t('Outing','סוג טיול')}><select name={id+'-kind'}><option value="local">{t('Local fishing','דיג מקומי')}</option><option value="keys">{t('Florida Keys','פלורידה קיז')}</option></select></Field>
+              <Field label={t('Outing','סוג טיול')}><select name={id+'-kind'}><option value="local">{t('Full-Day Fishing Trip','טיול דיג ליום שלם')}</option><option value="keys">{t('Florida Keys','פלורידה קיז')}</option></select></Field>
             </div>
             <button className={styles.textButton} type="button" onClick={()=>updateChild(child.id,row=>({...row,dates:row.dates.filter(date=>date!==id)}))}>{t('Remove date','הסרת תאריך')}</button>
           </div>)}
