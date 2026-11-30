@@ -227,30 +227,30 @@ export function parentCalendarItems(
     }
   for (const interest of family.weekInterests ?? [])
     for (const date of interest.dates) {
-      const bundled = state.weekBundles?.some(
-        (bundle) =>
-          bundle.weekId === interest.weekId &&
-          bundle.householdId === family.id &&
-          bundle.components.some(
-            (component) =>
-              component.date === date &&
-              ownOffers.some(
-                (offer) =>
-                  offer.id === component.offerId &&
-                  offer.children.some(
-                    (child) => interest.childIds.includes(child.childId) && child.status !== 'cancelled',
-                  ),
+      const covered = new Set(
+        state.weekBundles
+          ?.filter((bundle) => bundle.weekId === interest.weekId && bundle.householdId === family.id)
+          .flatMap((bundle) =>
+            bundle.components
+              .filter((component) => component.date === date)
+              .flatMap(
+                (component) =>
+                  ownOffers
+                    .find((offer) => offer.id === component.offerId)
+                    ?.children.filter((child) => child.status !== 'cancelled')
+                    .map((child) => child.childId) ?? [],
               ),
           ),
       );
-      if (bundled) continue;
+      const childIds = interest.childIds.filter((id) => !covered.has(id));
+      if (!childIds.length) continue;
       items.push({
         id: `week-request:${interest.id}:${date}`,
         date,
         kind: 'local',
         title: interest.title,
-        childIds: interest.childIds,
-        marks: interest.childIds.map((childId) => ({
+        childIds,
+        marks: childIds.map((childId) => ({
           childId,
           status: interest.status === 'withdrawn' ? 'withdrawn' : 'requested',
         })),

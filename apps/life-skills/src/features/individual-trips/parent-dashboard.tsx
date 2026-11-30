@@ -29,6 +29,7 @@ import {
   type ParentStatus,
 } from './parent-model.ts';
 import styles from './parent-dashboard.module.css';
+import { STANDARD_TRIP_TERMS } from './catalogue.ts';
 import { ParentGroupProgress } from './parent-group-progress.tsx';
 import { ParentPublishedWeeks } from './parent-weeks.tsx';
 import type { TripWeekBundle } from './week-contract.ts';
@@ -849,6 +850,14 @@ function GroupDetails({
   const meeting = group.meetings.find((item) => item.id === meetingId);
   return (
     <div className={styles.groupDetails}>
+      {group.catalogueId === STANDARD_TRIP_TERMS.id && (
+        <p className={styles.callout}>
+          {t(
+            'Full-Day Fishing Trip · approximately six hours fishing and eight hours overall. Bait, rod use and transport are included; your exact meeting and times are below.',
+            'טיול דיג ליום שלם · כשש שעות דיג וכשמונה שעות בסך הכול. פיתיון, שימוש בחכה והסעה כלולים; נקודת המפגש והזמנים המדויקים מוצגים בהמשך.',
+          )}
+        </p>
+      )}
       {group.venue && (
         <p>
           <strong>{t('Fishing venue', 'מקום הדיג')}</strong>

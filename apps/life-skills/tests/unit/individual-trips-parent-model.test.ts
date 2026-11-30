@@ -24,12 +24,13 @@ describe('Fishing parent calendar and money projection',()=>{
   const h=fixture(),days=['2027-06-14','2027-06-15','2027-06-16','2027-06-17'];
   const ids=days.map(date=>h.run(h.owner,{type:'departure.save',departure:{...h.departure,title:'Synthetic summer day',configuredDate:date,season:'summer',published:true,departureAt:date+'T12:00:00Z',returnAt:date+'T20:00:00Z',fishingStartAt:date+'T13:00:00Z',fishingEndAt:date+'T19:00:00Z'}}).id!);
   const weekId=h.run(h.owner,{type:'week.save',week:{title:'Synthetic four-day week',startDate:days[0],componentCount:4,departureIds:ids,published:true,prices:ids.map(departureId=>({departureId,firstMinor:10000,secondMinor:6000})),terms:{cancellationBasis:'actual_component_paid_value',creditTermsAcknowledged:true,note:''}}}).id!;
-  h.run(h.parent,{type:'week.request',weekId,weekRevision:h.state.weeks!.find(week=>week.id===weekId)!.revision,dates:days,childIds:[h.children[0]],note:''});
+  h.run(h.parent,{type:'week.request',weekId,weekRevision:h.state.weeks!.find(week=>week.id===weekId)!.revision,dates:days,childIds:h.children,note:''});
   expect(parentCalendarItems(h.state,h.state.households[0]!,h.now).map(item=>({date:item.date,status:item.marks[0]!.status}))).toEqual(days.map(date=>({date,status:'requested'})));
   h.run(h.owner,{type:'week.offer.prepare',weekId,householdId:h.parent.householdId,childIds:[h.children[0]],ownerNote:''});
   const bundle=h.state.weekBundles![0]!;h.run(h.owner,{type:'delivery.record_sent',offerId:bundle.paymentOfferId,sentAt:h.now.toISOString()});
   h.run(h.parent,{type:'week.accept',bundleId:bundle.id,quoteId:bundle.quoteId,components:h.state.offers.map(offer=>({offerId:offer.id,quoteId:offer.quoteId,acceptedDate:offer.snapshot.date,pickupHubId:offer.snapshot.pickupHubId}))});
   expect(parentMoneySummary(h.state,h.parent.householdId!,h.now)).toMatchObject({due:40000,review:0});
+  const remainingRequests=parentCalendarItems(h.state,h.state.households[0]!,h.now).filter(item=>item.id.startsWith('week-request:'));expect(remainingRequests).toHaveLength(4);expect(remainingRequests.every(item=>item.childIds.length===1&&item.childIds[0]===h.children[1]&&item.marks[0]!.status==='requested')).toBe(true);
   h.run(h.owner,{type:'payment.record_unknown',offerId:bundle.paymentOfferId});
   expect(parentMoneySummary(h.state,h.parent.householdId!,h.now)).toMatchObject({due:0,review:40000});
   expect(parentCalendarItems(h.state,h.state.households[0]!,h.now).filter(item=>item.offerId).flatMap(item=>item.marks.map(mark=>mark.status))).toEqual(['review','review','review','review']);
