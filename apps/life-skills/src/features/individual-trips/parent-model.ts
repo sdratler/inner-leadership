@@ -84,6 +84,19 @@ export function offerRemaining(state: TripState, offer: TripOffer): number {
     .filter((c) => c.status !== 'cancelled')
     .reduce((sum, c) => sum + Math.max(0, c.amountMinor - childAllocated(state, offer.id, c.childId)), 0);
 }
+export function parentOfferAcceptable(offer: TripOffer, now: Date): boolean {
+  return Boolean(
+    !offer.weekBundleId &&
+      offer.deliveryState === 'sent' &&
+      !offer.acceptedAt &&
+      offer.status === 'offered' &&
+      !offer.paymentUnknown &&
+      !offer.expirationRequestedAt &&
+      offer.paymentDeadline &&
+      Date.parse(offer.paymentDeadline) > now.getTime() &&
+      offer.children.some((child) => child.status !== 'cancelled'),
+  );
+}
 function paymentScope(state: TripState, offer: TripOffer) {
   const components = bundleOffers(state, offer),
     anchor = paymentAnchor(state, offer);
