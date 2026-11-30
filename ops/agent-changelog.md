@@ -36,6 +36,8 @@ The private purchase uses the accepted trip, selected children, original fares, 
 
 **Stripe activation status.** The owner authorized connecting live Stripe after the merchant sandbox passed. The deployed service reported registration and transactional email enabled. At 18:54 UTC it reported card issuance and the signed invoice endpoint disabled. The merchant dashboard requires the owner’s verification email before the restricted key and webhook can be connected to Railway. The real family payment, the owner’s personal recovery inbox and physical-phone sharing remain open. The separate parent group-progress and alternate-pickup dashboard scope is acknowledged in the Fishing continuation.
 
+**Merchant setup at 10:57 p.m. Eastern.** Stripe lists the live Fishing destination as active for invoice paid, payment succeeded, voided and marked uncollectible. It uses the deployed Fishing webhook URL and the November 18 snapshot API version. The signing secret was stored and read back in the Fishing Railway service. Stripe requested email verification for the restricted purchase key. Railway still showed the purchase key absent and card payments off. No live invoice was issued. The Fishing continuation and Delivery record the same checkpoint.
+
 The linked release evidence includes the read-back revisions of the Fishing decisions, Continuation and Delivery. The local Fishing Academy checkout carries the release and receipt on `codex/fishing-owner-release-evidence-20261129`. [Release evidence](../evidence/individual-trips-20261127/owner-operations-release-20261129.json)
 
 ## 29 November 2026 — Family registration before activation and link recovery
