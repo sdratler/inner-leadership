@@ -33,6 +33,44 @@ class Harness {
 function denied(work: () => unknown, code: AppError['code'] = 'CONFLICT') { expect(work).toThrowError(expect.objectContaining({ code })); }
 function allocatedLive(state: TripState) { return state.allocations.filter(row => !row.restoredAt).reduce((total, row) => total + row.amountMinor, 0); }
 
+describe('published group progress and voluntary meeting changes', () => {
+  const alt = {id:'pier',label:'Pier meeting point',mode:'dropoff' as const,meetAt:'2026-12-06T15:30:00Z',collectAt:'2026-12-06T18:30:00Z'};
+  const date = '2026-12-06';
+  it('only publishes aggregates for eligible, active Fishing families and never discloses a roster', () => {
+    const h=new Harness(), a=h.family(), b=h.family(), inactive=h.family();
+    const id=h.departure({published:true,meetingOptions:[alt]});
+    const save=(f:typeof a)=>h.run(f.parent,{type:'availability.save',childId:f.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:['boca']}],note:'private family note'});
+    save(a);save(a);save(b);save(inactive);
+    const eligible=new Set([a,b].map(f=>f.parent.accountId+':'+f.parent.householdId));
+    const summaries=()=>projectTripState(h.state,a.parent,h.now,eligible).groupSummaries!;
+    expect(summaries()).toMatchObject([{departureId:id,interestedChildren:2,paidPlaces:0,placesNeeded:1,meetings:[{id:'boca'},alt]}]);
+    expect(JSON.stringify(summaries())).not.toContain(b.parent.householdId!);
+    expect(JSON.stringify(summaries())).not.toContain('private family note');
+    const offer=h.offer(id,b);h.sent(offer);h.accept(offer,b.parent);h.cash(offer,15000);
+    expect(summaries()[0]).toMatchObject({interestedChildren:1,paidPlaces:1,placesNeeded:0,remainingPlaces:8});
+    h.state.departures[0]!.published=false;
+    expect(summaries()).toEqual([]);
+  });
+  it('permits voluntary drop-off with a full vehicle and keeps the quoted meeting, activity counts and accepted booking stable',()=>{
+    const h=new Harness(), a=h.family(), b=h.family(), c=h.family();
+    const id=h.departure({published:true,meetingOptions:[alt],transport:{verified:true,totalSeats:3,driverAdults:1,otherAdults:0,vehicleId:'van'}});
+    const request=h.run(a.parent,{type:'availability.save',childId:a.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:['boca']}],note:''}).id!;
+    const choice={type:'availability.choose_meeting',requestId:request,departureId:id,meetingId:'pier',mode:'add'};
+    denied(()=>h.run(b.parent,choice),'NOT_FOUND');
+    h.run(a.parent,choice);
+    expect(h.state.households[0]!.availability[0]!.options[0]).toMatchObject({pickupAreas:['boca'],meetingChoices:[{departureId:id,meetingId:'pier'}]});
+    h.run(a.parent,{...choice,mode:'replace'});
+    expect(h.state.households[0]!.availability[0]!.options[0]?.pickupAreas).toEqual([]);
+    expect(h.state.households[0]!.availability[0]!.history).toHaveLength(2);
+    h.offer(id,b);denied(()=>h.offer(id,c));
+    const prepared=h.run(h.owner,{type:'offer.prepare',departureId:id,householdId:a.parent.householdId,childIds:a.children,meetingId:'pier',ownerNote:''}).offerId!;
+    h.sent(prepared);h.accept(prepared,a.parent);
+    expect(h.state.offers.at(-1)?.snapshot.meeting).toEqual(alt);
+    expect(departureCapacity(h.state,id)).toMatchObject({remainingActivityPlaces:7,remainingTransportPlaces:0,occupiedPayingChildren:2});
+    denied(()=>h.run(a.parent,{...choice,meetingId:'boca',mode:'replace'}));
+  });
+});
+
 describe('current 9–17 trip requests preserve the wider household and prior offers', () => {
   it.each([[8,false],[9,true],[15,true],[16,true],[17,true],[18,false]] as const)('applies the adopted age%i boundary', (age, eligible) => expect(isCurrentTripChildEligible({age})).toBe(eligible));
   it.each([1, 8, 9, 15, 16, 17])('keeps an age %i sibling profile and enforces eligibility for date and seasonal saves', age => {

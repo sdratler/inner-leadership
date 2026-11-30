@@ -1,5 +1,6 @@
 import { TRIP_TIME_ZONE, currentTripWhatsAppConsent, normalizeTripPhone, type TripKind, type TripOwnerContact, type TripState } from './contract.ts';
 import { departureCapacity } from './engine.ts';
+import { departureMeetings } from './trip-meetings.ts';
 
 export function tripDate(value: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TRIP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value));
@@ -20,7 +21,14 @@ export function ownerDemandRows(state: TripState, date: string, kind: TripKind):
     });
     const offers = state.offers.filter(offer => offer.householdId === family.id && offer.snapshot.date === date && offer.snapshot.kind === kind).flatMap(offer => offer.children.filter(item => item.childId === child.id && item.status !== 'cancelled').map(item => ({ departureId: offer.departureId, paid: item.status === 'confirmed' && offer.acceptedAt !== null && state.allocations.filter(allocation => allocation.offerId === offer.id && allocation.childId === child.id).reduce((sum, allocation) => sum + allocation.amountMinor, 0) >= item.amountMinor })));
     rows.push({ householdId: family.id, childId: child.id, childName: child.name, age: child.age, guardianName: family.profile.guardianName,
-      pickupAreas: [...new Set(requests.flatMap(request => request.options.filter(option => option.date === date && option.kind === kind).flatMap(option => option.pickupAreas)))], selections: [...new Set(requests.map(request => request.selection))], activeInterest, offers });
+      pickupAreas: [...new Set(requests.flatMap(request => request.options.filter(option => option.date === date && option.kind === kind).flatMap(option => {
+        const selected = (option.meetingChoices ?? []).flatMap(choice => {
+          const departure = state.departures.find(d => d.id === choice.departureId);
+          const point = departure && departureMeetings(departure).find(m => m.id === choice.meetingId);
+          return point ? [point.label] : [];
+        });
+        return [...option.pickupAreas,...selected];
+      })))], selections: [...new Set(requests.map(request => request.selection))], activeInterest, offers });
   }
   return rows.sort((a, b) => a.guardianName.localeCompare(b.guardianName) || a.childName.localeCompare(b.childName));
 }
