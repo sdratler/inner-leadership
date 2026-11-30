@@ -43,7 +43,7 @@ export type TripPrice = { firstMinor: number; siblingMinor: number };
 export type TripMeetingOption = TripMeeting;
 export type TripDepartureInput = {
   catalogueId?: TripCatalogueId | undefined; season?: TripSeason | undefined; published?: boolean | undefined; configuredDate?: string | undefined;
-  kind: TripKind; title: string; desiredChildLimit: number; activityChildLimit: number;
+  kind: TripKind; title: string; venue?: string | undefined; desiredChildLimit: number; activityChildLimit: number;
   sonAttending: boolean; otherNonpayingChildren: { id: string; name: string }[];
   transport: { verified: boolean; totalSeats: number; driverAdults: number; otherAdults: number; vehicleId: string };
   ownerResourceId: string; minimumPaid: number; operationalReady: boolean;
@@ -53,7 +53,7 @@ export type TripDepartureInput = {
   mediaGroup: 'yes' | 'no'; equipment: string; water: string;
 };
 export type TripDeparture = TripDepartureInput & { id: string; revision: number; timeZone: typeof TRIP_TIME_ZONE; status: 'draft' | 'confirmed' | 'completed' | 'cancelled'; attendance: { childId: string; present: boolean; recordedAt: string }[] };
-export type TripGroupSummary = Pick<TripDeparture, 'kind' | 'title' | 'status' | 'departureAt' | 'returnAt' | 'fishingStartAt' | 'fishingEndAt' | 'season' | 'catalogueId'> & {
+export type TripGroupSummary = Pick<TripDeparture, 'kind' | 'title' | 'venue' | 'status' | 'departureAt' | 'returnAt' | 'fishingStartAt' | 'fishingEndAt' | 'season' | 'catalogueId'> & {
   offerable: boolean;
   departureId: string; date: string; interestedChildren: number; paidPlaces: number; minimumPaid: number; placesNeeded: number;
   remainingActivityPlaces: number; remainingTransportPlaces: number; remainingPlaces: number; meetings: TripMeeting[];
@@ -62,7 +62,7 @@ export type TripQuoteChild = { childId: string; childName: string; requestGroupI
 export type TripOffer = {
   weekBundleId?: string;
   id: string; quoteId: string; householdId: string; departureId: string; priceVersion: number;
-  snapshot: { meeting?: TripMeeting; catalogue?: TripCatalogueSnapshot; season?: TripSeason; packageComponent?: { bundleId: string; weekTitle: string; firstMinor: number; secondMinor: number; cancellationBasis: 'actual_component_paid_value' }; kind: TripKind; date: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string; equipment: string; water: string; mediaGroup: 'yes' | 'no'; termsVersion: typeof TRIP_VERSION };
+  snapshot: { venue?: string; meeting?: TripMeeting; catalogue?: TripCatalogueSnapshot; season?: TripSeason; packageComponent?: { bundleId: string; weekTitle: string; firstMinor: number; secondMinor: number; cancellationBasis: 'actual_component_paid_value' }; kind: TripKind; date: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string; equipment: string; water: string; mediaGroup: 'yes' | 'no'; termsVersion: typeof TRIP_VERSION };
   children: TripQuoteChild[]; deliveryState: 'pending_delivery' | 'sent' | 'unknown' | 'cancelled';
   preparedAt: string; sentAt: string | null; paymentDeadline: string | null; acceptedAt: string | null;
   status: 'pending_delivery' | 'offered' | 'accepted' | 'partially_paid' | 'confirmed' | 'reconciliation_required' | 'expired' | 'cancelled';
@@ -95,7 +95,7 @@ export const tripProfileSchema = z.object({ guardianName: label, phone: z.string
 export const tripChildSchema = z.object({ name: label, age: z.number().int().min(1).max(17), mediaUse: z.boolean(), fishingExperience: note, ownsRod: z.boolean() }).strict();
 export const tripDepartureSchema = z.object({
   catalogueId: z.enum(['standard-full-day-v1', 'keys-v1']).optional(), season: z.enum(['midwinter', 'pesach', 'summer']).optional(), published: z.boolean().optional(), configuredDate: date.optional(),
-  kind: z.enum(['local', 'keys']), title: label, desiredChildLimit: z.number().int().min(1).max(60), activityChildLimit: z.number().int().min(1).max(60),
+  kind: z.enum(['local', 'keys']), title: label, venue: label.optional(), desiredChildLimit: z.number().int().min(1).max(60), activityChildLimit: z.number().int().min(1).max(60),
   sonAttending: z.boolean().default(true), otherNonpayingChildren: z.array(z.object({ id, name: label }).strict()).max(15).default([]),
   transport: z.object({ verified: z.boolean(), totalSeats: z.number().int().min(0).max(80), driverAdults: z.number().int().min(0).max(8), otherAdults: z.number().int().min(0).max(15), vehicleId: label }).strict(),
   ownerResourceId: label, minimumPaid: z.number().int().min(1).max(60), operationalReady: z.boolean(),

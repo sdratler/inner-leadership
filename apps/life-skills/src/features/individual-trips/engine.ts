@@ -64,7 +64,7 @@ function groupSummary(state: TripState, item: TripDeparture, eligibleParents: Re
     paidPlaces:c.paidChildren, minimumPaid:item.minimumPaid, placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
     remainingActivityPlaces:c.remainingActivityPlaces, remainingTransportPlaces:c.remainingTransportPlaces, remainingPlaces:c.availablePayingChildren,
     offerable:item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible,
-    season:item.season, catalogueId:item.catalogueId, meetings:departureMeetings(item)};
+    season:item.season, catalogueId:item.catalogueId, ...(item.venue ? {venue:item.venue} : {}), meetings:departureMeetings(item)};
 }
 
 /** Demand counts unique child identities; an any-of group never becomes N boys. */
@@ -468,7 +468,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
       id, quoteId: nextId(), householdId: family.id, departureId: item.id, priceVersion: state.priceVersion,
       snapshot: { catalogue: item.kind === 'local' ? { ...STANDARD_TRIP_TERMS } : { version: TRIP_CATALOGUE_VERSION, id: 'keys-v1', fishingMinutes: (ms(item.fishingEndAt) - ms(item.fishingStartAt)) / 60000,
         overallMinutes: (ms(item.returnAt) - ms(item.departureAt)) / 60000 }, ...(item.season ? { season: item.season } : {}),
-        kind: item.kind, date: nyDate(item.departureAt), pickupHubId: meeting.id, pickupHubLabel: meeting.label, ...(command.meetingId ? {meeting:{...meeting}} : {}), departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
+        kind: item.kind, date: nyDate(item.departureAt), ...(item.venue ? {venue:item.venue} : {}), pickupHubId: meeting.id, pickupHubLabel: meeting.label, ...(command.meetingId ? {meeting:{...meeting}} : {}), departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
       children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), fareTier: existingSiblings + index === 0 ? 'first' : 'sibling', amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
       deliveryState: 'pending_delivery', preparedAt: now, sentAt: null, paymentDeadline: null, acceptedAt: null, status: 'pending_delivery', invoice: null, paymentUnknown: false, expirationRequestedAt: null, ownerNote: command.ownerNote, exceptions: [],
     };

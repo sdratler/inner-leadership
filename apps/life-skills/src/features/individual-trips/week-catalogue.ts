@@ -9,7 +9,7 @@ export interface PublishedTripWeek {
   remainingPayingPlaces: number | null; totalFirstMinor: number | null; totalSecondMinor: number | null; terms: TripWeekTerms | null;
   eligibleChildIds?: string[];
   components: { departureId: string; date: string; kind: TripKind; catalogueId?: TripCatalogueId; season?: TripSeason;
-    pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string;
+    venue?: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string;
     firstMinor: number | null; secondMinor: number | null; remainingPayingPlaces: number | null }[];
 }
 /** Full native state only. Output contains no family, contact, roster or vehicle. */
@@ -28,7 +28,7 @@ export function publishedTripWeeks(state: TripState, now: Date, family?: TripHou
         const ready = departure.operationalReady && departure.pickupHub.permissionConfirmed && departure.transport.verified && capacity.minimumFeasible;
         return { departureId: departure.id, date: tripCalendarDate(departure.departureAt), kind: departure.kind,
           ...(departure.catalogueId ? { catalogueId: departure.catalogueId } : {}), ...(departure.season ? { season: departure.season } : {}),
-          pickupHubId: departure.pickupHub.id, pickupHubLabel: departure.pickupHub.label, departureAt: departure.departureAt, returnAt: departure.returnAt,
+          ...(departure.venue ? {venue:departure.venue} : {}), pickupHubId: departure.pickupHub.id, pickupHubLabel: departure.pickupHub.label, departureAt: departure.departureAt, returnAt: departure.returnAt,
           fishingStartAt: departure.fishingStartAt, fishingEndAt: departure.fishingEndAt, firstMinor: price?.firstMinor ?? null, secondMinor: price?.secondMinor ?? null,
           remainingPayingPlaces: ready ? capacity.availablePayingChildren : null };
       });

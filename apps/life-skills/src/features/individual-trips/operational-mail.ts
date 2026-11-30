@@ -101,6 +101,7 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
   if (kind.startsWith('request_') || kind.startsWith('seasonal_')) lines.push('', t('Free interest creates no booked place, charge or payment deadline.', 'התעניינות חינמית אינה יוצרת מקום מוזמן, חיוב או מועד לתשלום.'));
   if (offer) {
     lines.push('', tripOfferLabel(offer,locale),
+      ...(offer.snapshot.venue ? [t('Fishing location', 'אתר הדיג') + ': ' + offer.snapshot.venue] : []),
       t('Pickup', 'איסוף') + ': ' + offer.snapshot.pickupHubLabel,
       t('Departure', 'יציאה') + ': ' + displayTime(offer.snapshot.departureAt, locale),
       t('Return', 'חזרה') + ': ' + displayTime(offer.snapshot.returnAt, locale),
@@ -112,7 +113,7 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
     if (offer.weekBundleId) {
       const bundle=state.weekBundles!.find(row=>row.id===offer.weekBundleId)!;
       lines.push('',bundle.title,t('One week purchase; explicit per-day allocations, without an automatic sibling/weekly discount stack.', 'רכישה אחת לשבוע; הקצאה מפורשת לכל יום, ללא צבירה אוטומטית של הנחות אחים ושבוע.'));
-      for(const component of bundleOffers(state,offer))lines.push(component.snapshot.date+' · '+component.snapshot.pickupHubLabel+' · '+displayTime(component.snapshot.departureAt,locale)+' — '+displayTime(component.snapshot.returnAt,locale),
+      for(const component of bundleOffers(state,offer))lines.push(component.snapshot.date+' · '+(component.snapshot.venue ? component.snapshot.venue+' · ' : '')+component.snapshot.pickupHubLabel+' · '+displayTime(component.snapshot.departureAt,locale)+' — '+displayTime(component.snapshot.returnAt,locale),
         ...component.children.map(child=>child.childName+': '+amount(child.amountMinor,locale)+(child.cancellationReceivedAt?' · '+t(child.cancellationFinalizedAt?'cancellation finalized':'finalization pending',child.cancellationFinalizedAt?'הביטול הושלם':'השלמת הביטול בהמתנה')+' · '+t('credit restored','זיכוי שהוחזר')+': '+amount(child.creditRestoredMinor,locale):'')));
       lines.push(bundle.terms.note);
     }
