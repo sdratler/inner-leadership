@@ -58,14 +58,58 @@
     "realRailwayRuntime": {
       "registration": true,
       "transactional": true,
-      "card": false,
-      "webhook": false,
-      "invoice": "disabled"
+      "card": true,
+      "webhook": true,
+      "invoice": "configured"
     },
-    "liveCardEnabled": false,
-    "liveSignedNoopHttpStatus": null,
+    "liveCardEnabled": true,
+    "liveSignedNoopHttpStatus": 204,
     "liveUnauthorizedPaymentHttpStatus": 401,
-    "actualProductionCardPaymentTested": false
+    "actualProductionCardPaymentTested": false,
+    "beforeLiveActivation": {
+      "checkedAt": "2026-11-29T18:56:41.097Z",
+      "railwayDeployment": "0c0180b9-33cc-4632-9884-5e4f7e90f9e6",
+      "runtime": {
+        "registration": true,
+        "transactional": true,
+        "card": false,
+        "webhook": false,
+        "invoice": "disabled"
+      },
+      "liveCardEnabled": false,
+      "unsignedWebhookHttpStatus": 404
+    },
+    "liveUnsignedWebhookHttpStatus": 403,
+    "liveActivation": {
+      "checkedAt": "2026-11-30T04:17:01.039Z",
+      "railwayDeployment": "b8085248-55c2-4e77-9c2f-95408871058f",
+      "deploymentStatus": "SUCCESS",
+      "verifiedCountry": "US",
+      "verifiedCurrency": "usd",
+      "chargesEnabled": true,
+      "permissions": {
+        "Accounts": "Read",
+        "Customers": "Write",
+        "Invoices": "Write"
+      },
+      "subscribedEvents": [
+        "invoice.paid",
+        "invoice.payment_succeeded",
+        "invoice.voided",
+        "invoice.marked_uncollectible"
+      ],
+      "noOpSignedLocally": true,
+      "actualLiveInvoiceOrPaymentCreatedForVerification": false,
+      "observedStripeOriginDelivery": false,
+      "independentSandboxRerun": {
+        "purchaseTotalMinor": 25000,
+        "currency": "usd",
+        "childrenConfirmed": 2,
+        "receiptCount": 1,
+        "verifiedPaid": true,
+        "replayUnchanged": true
+      }
+    }
   },
   "seminar": {
     "url": "https://bneineviimacademy.org/fish",
@@ -88,7 +132,7 @@
   "manual": {
     "realPersonalRecoveryInbox": "owner will test personally",
     "physicalHandsetAndWhatsAppNativePreview": "pending",
-    "liveStripe": "Sandbox passed. Live merchant security verification must finish before credential and signed event setup."
+    "liveStripe": "First actual family invoice email, live payment notification sent by Stripe and resulting real receipt remain unobserved."
   },
   "sourceReadback": [
     {
@@ -105,6 +149,16 @@
       "document": "Fishing current decisions",
       "tab": "t.smqvpaadni43",
       "revision": "AHj4eMQ9zqTyd24H5ZUnWWZvHePV2gsqhQgyzYV3k3fcfOT_xRMy9xudqFLjyJSf2FzdHMMSl2T85T0QD5n_kqcow4UijwUUBx4Y99DUals"
+    },
+    {
+      "document": "Fishing continuation, live payment activation",
+      "tab": "t.5ucllbuab4bn",
+      "revision": "AHj4eMQZjcuQYV-uG6sRCQZufCvGSgDEwYBsxsafpL2-23roES_qQkYD65xPq_MVRL1PoYHynW1SFDJIB7ZuGujNgngkxptbQ60bVIDsmbY"
+    },
+    {
+      "document": "Delivery, live payment activation",
+      "tab": "t.0",
+      "revision": "AHj4eMT36ldvtzuYi9Ou5spjcFObluT1GlF2EiqXrSyNXcdMmYL0fSsXEsSe-TWbLZaKMyyqNl_tKbsmSgBqR_DynQ3_R1lu81xy5FumnLs"
     }
   ]
 }
