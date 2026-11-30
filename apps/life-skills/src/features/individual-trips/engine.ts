@@ -5,6 +5,8 @@ import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_
 import { TRIP_WEEK_VERSION, type TripWeek, type TripWeekBundle } from './week-contract.ts';
 import { weekComponents } from './week-engine.ts';
 import { bundleOffers, paymentAnchor, paymentOffers } from './week-payment.ts';
+import type { TripGroupSummary } from './contract.ts';
+import { chooseDepartureMeeting, departureMeetings, interestedInDeparture, transportAndActivityCapacity, validateDepartureMeetings } from './trip-meetings.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
 export function initialTripState(): TripState {
@@ -43,13 +45,25 @@ function nonpayingIds(item: TripDeparture): string[] { return [...(item.sonAtten
 export function departureCapacity(state: TripState, itemOrId: TripDeparture | string) {
   const item = typeof itemOrId === 'string' ? departure(state, itemOrId) : itemOrId;
   const nonpayingChildren = nonpayingIds(item).length;
-  const transportChildCapacity = item.transport.verified ? Math.max(0, item.transport.totalSeats - item.transport.driverAdults - item.transport.otherAdults) : 0;
-  const maximumChildren = Math.max(0, Math.min(item.desiredChildLimit, item.activityChildLimit, transportChildCapacity));
-  const maximumPayingChildren = Math.max(0, maximumChildren - nonpayingChildren);
+  const capacity = transportAndActivityCapacity(state, item, nonpayingChildren);
   const relevant = state.offers.filter(row => row.departureId === item.id);
-  const occupiedPayingChildren = sum(relevant.map(row => row.children.filter(activeChild).length));
-  const paidChildren = sum(relevant.map(row => row.children.filter(child => child.status === 'confirmed' && paidMinor(state, row, child) >= child.amountMinor && row.acceptedAt !== null).length));
-  return { desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, transportChildCapacity, maximumChildren, maximumPayingChildren, occupiedPayingChildren, heldPayingChildren: occupiedPayingChildren - paidChildren, paidChildren, availablePayingChildren: Math.max(0, maximumPayingChildren - occupiedPayingChildren), minimumPaid: item.minimumPaid, minimumFeasible: item.minimumPaid <= maximumPayingChildren };
+  const paidChildren = sum(relevant.map(row => row.children.filter(child => child.status === 'confirmed' && !child.cancellationReceivedAt && paidMinor(state, row, child) >= child.amountMinor && row.acceptedAt !== null).length));
+  return { ...capacity, desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, heldPayingChildren: capacity.occupiedPayingChildren - paidChildren, paidChildren, minimumPaid: item.minimumPaid, minimumFeasible: item.minimumPaid <= capacity.maximumPayingChildren };
+}
+
+function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date): boolean {
+  return item.published === true && (item.status === 'draft' || item.status === 'confirmed') && ms(item.departureAt) > now.getTime() &&
+    family.children.some(child => isCurrentTripChildEligible(child) && child.mediaUse === (item.mediaGroup === 'yes'));
+}
+
+function groupSummary(state: TripState, item: TripDeparture, eligibleParents: ReadonlySet<string>): TripGroupSummary {
+  const c = departureCapacity(state,item), date = nyDate(item.departureAt);
+  return {departureId:item.id, date, kind:item.kind, title:item.title, status:item.status, departureAt:item.departureAt, returnAt:item.returnAt,
+    fishingStartAt:item.fishingStartAt, fishingEndAt:item.fishingEndAt, interestedChildren:interestedInDeparture(state,item,date,eligibleParents),
+    paidPlaces:c.paidChildren, minimumPaid:item.minimumPaid, placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
+    remainingActivityPlaces:c.remainingActivityPlaces, remainingTransportPlaces:c.remainingTransportPlaces, remainingPlaces:c.availablePayingChildren,
+    offerable:item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible,
+    season:item.season, catalogueId:item.catalogueId, meetings:departureMeetings(item)};
 }
 
 /** Demand counts unique child identities; an any-of group never becomes N boys. */
@@ -69,7 +83,7 @@ export function tripDemand(state: TripState) {
 }
 
 /** A projection is not authorization; native store rechecks live membership first. */
-export function projectTripState(state: TripState, actor: TripActor): TripState {
+export function projectTripState(state: TripState, actor: TripActor, now = new Date(), eligibleParents: ReadonlySet<string> = new Set()): TripState {
   const result = structuredClone(state);
   for (const offer of result.offers) {
     if (actor.role === 'parent' && offer.invoice?.status === 'open' &&
@@ -84,6 +98,7 @@ export function projectTripState(state: TripState, actor: TripActor): TripState 
   }
   if (actor.role === 'owner') return result;
   const family = ownHousehold(result, actor), childIds = new Set(family.children.map(row => row.id));
+  result.groupSummaries = state.departures.filter(item => availableToFamily(item,family,now)).map(item => groupSummary(state,item,eligibleParents));
   result.revision = family.revision;
   result.households = [family]; result.offers = result.offers.filter(row => row.householdId === family.id).map(row => ({ ...row, ownerNote: '', exceptions: [] }));
   const departures = new Set(result.offers.map(row => row.departureId));
@@ -109,6 +124,7 @@ function assertCatalogueTiming(item: TripDeparture): void {
 }
 
 function checkDeparture(state: TripState, item: TripDeparture, oldId?: string): void {
+  validateDepartureMeetings(item);
   const start = ms(item.departureAt), end = ms(item.returnAt), fishingStart = ms(item.fishingStartAt), fishingEnd = ms(item.fishingEndAt);
   ensure([start, end, fishingStart, fishingEnd].every(Number.isFinite) && start <= fishingStart && fishingStart < fishingEnd && fishingEnd <= end, 'INVALID_REQUEST');
   const date = nyDate(item.departureAt);
@@ -305,9 +321,19 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     if (existing) ensure(existing.childId === command.childId, 'INVALID_REQUEST');
     const history = existing?.history ?? [];
     if (existing) history.push({ selection: existing.selection, options: existing.options, note: existing.note, status: existing.status, replacedAt: now });
-    const value = { id: existing?.id ?? nextId(), childId: command.childId, selection: command.selection, options: command.options, note: command.note, status: 'interested' as const, createdAt: existing?.createdAt ?? now, history };
+    const options = command.options.map(option => {
+      const previous = existing?.options.find(row => row.date===option.date && row.kind===option.kind);
+      const sameAreas = previous && previous.pickupAreas.length===option.pickupAreas.length && previous.pickupAreas.every(area => option.pickupAreas.includes(area));
+      return sameAreas && previous.meetingChoices ? {...option,meetingChoices:structuredClone(previous.meetingChoices)} : option;
+    });
+    const value = { id: existing?.id ?? nextId(), childId: command.childId, selection: command.selection, options, note: command.note, status: 'interested' as const, createdAt: existing?.createdAt ?? now, history };
     if (existing) Object.assign(existing, value); else family.availability.push(value);
     touched.add(family.id); reply.id = value.id;
+  } else if (command.type === 'availability.choose_meeting') {
+    const family = parent ?? fail('FORBIDDEN'), item = departure(state,command.departureId);
+    ensure(availableToFamily(item,family,context.now),'NOT_FOUND');
+    chooseDepartureMeeting(state,family,command.requestId,groupSummary(state,item,new Set()),command.meetingId,command.mode,now);
+    touched.add(family.id); reply.id = command.requestId;
   } else if (command.type === 'availability.withdraw') {
     const family = parent ?? fail('FORBIDDEN'), request = family.availability.find(row => row.id === command.requestId) ?? fail('NOT_FOUND');
     if (request.status !== 'withdrawn') request.history.push({ selection: request.selection, options: request.options, note: request.note, status: request.status, replacedAt: now });
@@ -423,7 +449,9 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
       return [child.id, requests.map(row => row.id)];
     }));
     ensure(children.every(child => child.mediaUse === (item.mediaGroup === 'yes')));
-    ensure(departureCapacity(state, item).availablePayingChildren >= children.length);
+    const meeting = departureMeetings(item).find(m => m.id === (command.meetingId ?? item.pickupHub.id)) ?? fail('INVALID_REQUEST');
+    const room = departureCapacity(state,item);
+    ensure(room.availablePayingChildren >= children.length && (meeting.mode === 'dropoff' || room.remainingTransportPlaces >= children.length));
     for (const child of children) for (const previous of state.offers) if (previous.children.some(row => row.childId === child.id && activeChild(row))) ensure(!overlaps(item, previous.snapshot));
     const existingSiblings = sum(state.offers.filter(row => row.departureId === item.id && row.householdId === family.id).map(row => row.children.filter(activeChild).length));
     if (item.kind === 'local') ensure(existingSiblings + children.length <= 2, 'INVALID_REQUEST');
@@ -433,7 +461,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
       id, quoteId: nextId(), householdId: family.id, departureId: item.id, priceVersion: state.priceVersion,
       snapshot: { catalogue: item.kind === 'local' ? { ...STANDARD_TRIP_TERMS } : { version: TRIP_CATALOGUE_VERSION, id: 'keys-v1', fishingMinutes: (ms(item.fishingEndAt) - ms(item.fishingStartAt)) / 60000,
         overallMinutes: (ms(item.returnAt) - ms(item.departureAt)) / 60000 }, ...(item.season ? { season: item.season } : {}),
-        kind: item.kind, date: nyDate(item.departureAt), pickupHubId: item.pickupHub.id, pickupHubLabel: item.pickupHub.label, departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
+        kind: item.kind, date: nyDate(item.departureAt), pickupHubId: meeting.id, pickupHubLabel: meeting.label, ...(command.meetingId ? {meeting:{...meeting}} : {}), departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
       children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), fareTier: existingSiblings + index === 0 ? 'first' : 'sibling', amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
       deliveryState: 'pending_delivery', preparedAt: now, sentAt: null, paymentDeadline: null, acceptedAt: null, status: 'pending_delivery', invoice: null, paymentUnknown: false, expirationRequestedAt: null, ownerNote: command.ownerNote, exceptions: [],
     };

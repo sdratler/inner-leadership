@@ -58,30 +58,35 @@ export class IndividualTripStore {
   if(state.version!==TRIP_VERSION||state.revision!==row.revision||!Array.isArray(state.households)||!Array.isArray(state.offers)||!Array.isArray(state.creditLedger)||!Array.isArray(state.waitlist)||state.weeks!==undefined&&!Array.isArray(state.weeks)||state.weekBundles!==undefined&&!Array.isArray(state.weekBundles))throw new AppError('UNAVAILABLE');
   return state;
  }
- async ownerWorkspace(actor:Actor):Promise<{state:TripState;contacts:TripOwnerContact[]}>{
-  return this.database.transaction(async tx=>{
-   await lockWorkspace(tx,this.identity.workspaceId);
-   const scope=await this.scope(tx,actor);if(scope.role!=='owner')throw new AppError('NOT_FOUND');
-   const state=await this.load(tx);
+ private async eligibleParents(tx:SqlSession):Promise<Set<string>>{
    const parents=await tx.query<{accountId:string;householdId:string}>(`SELECT a.id AS "accountId",m.household_id AS "householdId"
     FROM ls_individual_trips.memberships m JOIN ls_identity.accounts a ON a.workspace_id=m.workspace_id AND a.id=m.account_id
     JOIN ls_identity.account_subjects s ON s.workspace_id=a.workspace_id AND s.account_id=a.id
     JOIN ls_identity.people p ON p.workspace_id=s.workspace_id AND p.id=s.person_id
     WHERE m.workspace_id=$1 AND m.state='active' AND a.role='parent' AND a.state='active' AND a.email_verified_at IS NOT NULL AND p.kind='adult'`,[this.config.workspaceId]);
-   const eligible=new Set(parents.map(row=>row.accountId+':'+row.householdId));
+   return new Set(parents.map(row=>row.accountId+':'+row.householdId));
+ }
+ async ownerWorkspace(actor:Actor):Promise<{state:TripState;contacts:TripOwnerContact[]}>{
+  return this.withScopedState(actor,async (tx,scope,state)=>{
+   if(scope.role!=='owner')throw new AppError('NOT_FOUND');
+   const eligible=await this.eligibleParents(tx);
    const contacts=state.households.map(family=>{
     const eligibleParent=eligible.has(family.ownerAccountId+':'+family.id);
     return{householdId:family.id,eligibleParent,phoneE164:eligibleParent&&family.profile.contactConsent?normalizeTripPhone(family.profile.phone):null,whatsappAllowed:eligibleParent&&currentTripWhatsAppConsent(family)};
    });
-   return{state:projectTripState(state,scope),contacts};
+   return{state,contacts};
   });
  }
  async read(actor:Actor,guard?:TripNativeGuard):Promise<ReturnType<typeof projectTripState>>{
+  return this.withScopedState(actor,async(_tx,_scope,state)=>state,guard);
+ }
+ async withScopedState<T>(actor:Actor,task:(tx:SqlSession,scope:TripActor,state:TripState)=>Promise<T>,guard?:TripNativeGuard):Promise<T>{
   return this.database.transaction(async tx=>{
    await lockWorkspace(tx,this.identity.workspaceId);
    const scope=await this.scope(tx,actor);if(guard)await guard(tx);const state=await this.load(tx);
    if(scope.role==='parent'&&!state.households.some(h=>h.id===scope.householdId&&h.ownerAccountId===scope.accountId))throw new AppError('NOT_FOUND');
-   return projectTripState(state,scope);
+   const eligible=scope.role==='parent'&&state.departures.some(d=>d.published)?await this.eligibleParents(tx):new Set<string>();
+   return task(tx,scope,projectTripState(state,scope,this.clock.now(),eligible));
   });
  }
  private intake(row:PendingIntakeRow,accountId:string):IndividualTripIntake{
