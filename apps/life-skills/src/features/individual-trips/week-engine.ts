@@ -1,6 +1,6 @@
 import { AppError } from '../../lib/errors.ts';
 import { TRIP_TIME_ZONE, type TripDeparture, type TripState } from './contract.ts';
-import { isTripDeparturePublished } from './catalogue.ts';
+import { isTripDeparturePublished, hasTripVenue } from './catalogue.ts';
 import type { TripWeek } from './week-contract.ts';
 
 export function tripCalendarDate(value: string | Date): string {
@@ -19,6 +19,7 @@ export function weekComponents(state: TripState, week: TripWeek, forOffer = fals
     week.prices.some(row => !week.departureIds.includes(row.departureId) || !Number.isSafeInteger(row.firstMinor) || !Number.isSafeInteger(row.secondMinor) || row.firstMinor <= 0 || row.secondMinor <= 0))) invalid();
   if ((week.published || forOffer) && (components.length !== week.componentCount || components.some(row => row.season !== 'summer' || !isTripDeparturePublished(row)))) invalid();
   if (forOffer && (!week.published || !week.prices || !week.terms?.creditTermsAcknowledged || week.terms.cancellationBasis !== 'actual_component_paid_value')) throw new AppError('CONFLICT');
+  if (forOffer && components.some(component => !hasTripVenue(component))) throw new AppError('CONFLICT');
   return components.sort((a, b) => Date.parse(a.departureAt) - Date.parse(b.departureAt));
 }
 export function isTripWeekPriced(state: TripState, week: TripWeek): boolean {

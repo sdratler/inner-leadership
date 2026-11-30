@@ -40,7 +40,7 @@ async function family(actor = fx.parent.actor, count = 2) {
   return { householdId: created.householdId!, childIds: ids, actor };
 }
 function day(date: string, limit = 10): TripDepartureInput {
-  return { catalogueId: 'standard-full-day-v1', kind: 'local', title: 'Synthetic configured day', configuredDate: date, season: 'summer', published: true,
+  return { catalogueId: 'standard-full-day-v1', kind: 'local', title: 'Synthetic configured day', venue:'Fixture fishing venue', configuredDate: date, season: 'summer', published: true,
     desiredChildLimit: limit, activityChildLimit: limit, sonAttending: true, otherNonpayingChildren: [], transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'fixture-van' },
     ownerResourceId: 'fixture-owner', minimumPaid: 1, operationalReady: true, pickupHub: { id: 'fixture-hub', label: 'Fixture hub', permissionConfirmed: true },
     departureAt: date + 'T12:00:00Z', returnAt: date + 'T20:00:00Z', fishingStartAt: date + 'T13:00:00Z', fishingEndAt: date + 'T19:00:00Z', mediaGroup: 'no', equipment: 'Bait and rod use', water: 'Water' };
@@ -80,7 +80,7 @@ it('serializes competing SQL week holds, replays exactly once, and exposes only 
   const state = await trips.read(fx.owner.actor); expect(state.weekBundles).toHaveLength(1); expect(state.offers).toHaveLength(4);
   const own = await trips.read(winner === 0 ? fx.parent.actor : secondIdentity.actor), other = await trips.read(winner === 0 ? secondIdentity.actor : fx.parent.actor);
   expect(own.weekBundles).toHaveLength(1); expect(other.weekBundles).toHaveLength(0); expect(other.offers).toHaveLength(0);
-  expect(own.weeks).toEqual([]); expect(other.weeks).toEqual([]);
+  expect(own.weeks).toBeUndefined(); expect(other.weeks).toBeUndefined();
   const published = publishedTripWeeks(state, fx.clock.now(), state.households.find(row => row.id === first.householdId));
   expect(published).toHaveLength(1); expect(JSON.stringify(published)).not.toMatch(/guardianName|email|vehicleId|mediaGroup|Synthetic week child/);
   const ineligible = structuredClone(state.households[0]!); ineligible.children.forEach(child => { child.age = 8; });

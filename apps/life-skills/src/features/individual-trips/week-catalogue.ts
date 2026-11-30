@@ -3,6 +3,7 @@ import { isCurrentTripChildEligible, type TripHousehold, type TripKind, type Tri
 import type { TripWeekTerms } from './week-contract.ts';
 import { weekComponents, isTripWeekPriced, tripCalendarDate } from './week-engine.ts';
 import { departureCapacity } from './engine.ts';
+import { hasTripVenue } from './catalogue.ts';
 
 export interface PublishedTripWeek {
   id: string; revision: number; title: string; startDate: string; componentCount: 4 | 5; configured: boolean; available: boolean;
@@ -25,7 +26,7 @@ export function publishedTripWeeks(state: TripState, now: Date, family?: TripHou
       const configured = isTripWeekPriced(state, week);
       const components = departures.map(departure => {
         const price = week.prices?.find(row => row.departureId === departure.id), capacity = departureCapacity(state, departure);
-        const ready = departure.operationalReady && departure.pickupHub.permissionConfirmed && departure.transport.verified && capacity.minimumFeasible;
+        const ready = hasTripVenue(departure) && departure.operationalReady && departure.pickupHub.permissionConfirmed && departure.transport.verified && capacity.minimumFeasible;
         return { departureId: departure.id, date: tripCalendarDate(departure.departureAt), kind: departure.kind,
           ...(departure.catalogueId ? { catalogueId: departure.catalogueId } : {}), ...(departure.season ? { season: departure.season } : {}),
           ...(departure.venue ? {venue:departure.venue} : {}), pickupHubId: departure.pickupHub.id, pickupHubLabel: departure.pickupHub.label, departureAt: departure.departureAt, returnAt: departure.returnAt,

@@ -12,6 +12,9 @@ export type TripCatalogueSnapshot = {
 export const STANDARD_TRIP_TERMS = Object.freeze({ version: TRIP_CATALOGUE_VERSION, id: STANDARD_CATALOGUE_ID,
   fishingMinutes: 360, overallMinutes: 480, baitIncluded: true, rodUseIncluded: true, transportIncluded: true } satisfies TripCatalogueSnapshot);
 export const STANDARD_TRIP_PRICES = Object.freeze({ firstMinor: 15000, siblingMinor: 10000 });
+export function hasTripVenue(record: { venue?: string | undefined }): boolean {
+  return typeof record.venue === 'string' && record.venue.trim().length > 0;
+}
 
 /** Publication is explicit. The caller additionally checks its clock/readiness. */
 export function isTripDeparturePublished(departure: TripDeparture): boolean {

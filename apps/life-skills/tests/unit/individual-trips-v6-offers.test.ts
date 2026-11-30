@@ -4,14 +4,15 @@ vi.mock('server-only', () => ({}));
 import { applyTripCommand, initialTripState, dueMinor, departureCapacity, householdCreditMinor } from '../../src/features/individual-trips/engine.ts';
 import type { TripActor, TripCommand, TripDepartureInput, TripState } from '../../src/features/individual-trips/contract.ts';
 import { STANDARD_CATALOGUE_ID, tripFormatLabel } from '../../src/features/individual-trips/catalogue.ts';
-import { buildInvoiceOrder, settlePurchaseInvoice } from '../../src/features/individual-trips/purchase-ledger.ts';
+import { publishedTripWeeks } from '../../src/features/individual-trips/week-catalogue.ts';
+import { buildInvoiceOrder, settlePurchaseInvoice, cardOrderPayable } from '../../src/features/individual-trips/purchase-ledger.ts';
 import { blindEmail } from '../../src/features/identity/crypto.ts';
 import type { VerifiedTripInvoice } from '../../src/features/individual-trips/invoice-provider.ts';
 
 const profile = { guardianName: 'Synthetic guardian', phone: '', pickupAreas: [], contactConsent: true, marketingConsent: false };
 const now = new Date('2026-11-30T15:00:00Z'), owner: TripActor = { accountId: randomUUID(), role: 'owner' };
 export function fullDay(date: string, overrides: Partial<TripDepartureInput> = {}): TripDepartureInput {
-  return { kind: 'local', title: 'Synthetic full day', catalogueId: STANDARD_CATALOGUE_ID, published: true, desiredChildLimit: 10, activityChildLimit: 10,
+  return { kind: 'local', title: 'Synthetic full day', venue: 'Synthetic fishing venue', catalogueId: STANDARD_CATALOGUE_ID, published: true, desiredChildLimit: 10, activityChildLimit: 10,
     sonAttending: true, otherNonpayingChildren: [], transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'fixture-vehicle' },
     ownerResourceId: 'actual-owner', minimumPaid: 1, operationalReady: true, pickupHub: { id: 'fixture-hub', label: 'Fixture hub', permissionConfirmed: true },
     departureAt: date + 'T12:00:00Z', returnAt: date + 'T20:00:00Z', fishingStartAt: date + 'T13:00:00Z', fishingEndAt: date + 'T19:00:00Z',
@@ -58,12 +59,71 @@ describe('V6 standard catalogue and configured dates', () => {
     expect(fx.state.offers[0]!.snapshot.catalogue).toMatchObject({ fishingMinutes: 360, overallMinutes: 480 });
     expect(fx.state.offers[0]!.snapshot.fishingEndAt).toBe(departure.fishingEndAt); expect(fx.state.offers[0]!.snapshot.returnAt).toBe(departure.returnAt);
   });
+  it('confirms a paid historical draft at its frozen original terms while retaining new-quote and Sunday guards', () => {
+    const fx = scenario(1), saved = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') });
+    fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' });
+    // Serialized pre-catalogue fixture: genuine older itinerary and fare, with
+    // no successor catalogue metadata. The engine must not reversion it.
+    const legacy = structuredClone(fx.state), departure = legacy.departures[0]!, offer = legacy.offers[0]!;
+    delete departure.catalogueId; delete departure.published; delete departure.venue; delete offer.snapshot.catalogue; delete offer.snapshot.venue;
+    departure.fishingEndAt = offer.snapshot.fishingEndAt = '2026-12-13T15:30:00Z';
+    departure.returnAt = offer.snapshot.returnAt = '2026-12-13T16:00:00Z';
+    offer.children[0]!.amountMinor = 12345; offer.priceVersion = 1; fx.state = legacy;
+    fx.run(owner, { type: 'delivery.record_sent', offerId: offer.id, sentAt: now.toISOString() });
+    fx.run(fx.parent, { type: 'offer.accept', offerId: offer.id, quoteId: offer.quoteId, acceptedDate: offer.snapshot.date, pickupHubId: offer.snapshot.pickupHubId });
+    fx.run(owner, { type: 'cash.record_received', offerId: offer.id, amountMinor: 12345, receiptReference: randomUUID() });
+    const frozen = structuredClone(fx.state.offers[0]!);
+    expect(() => fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' })).toThrow();
+    const collision = structuredClone(fx.state.departures[0]!); collision.id = randomUUID(); collision.kind = 'keys'; collision.catalogueId = 'keys-v1';
+    collision.ownerResourceId = 'different-owner-label'; collision.transport.vehicleId = 'different-vehicle';
+    collision.departureAt = '2026-12-13T21:00:00Z'; collision.returnAt = '2026-12-14T02:00:00Z'; collision.fishingStartAt = '2026-12-13T22:00:00Z'; collision.fishingEndAt = '2026-12-14T01:00:00Z';
+    fx.state.departures.push(collision); expect(() => fx.run(owner, { type: 'departure.confirm', departureId: saved.id })).toThrow(); fx.state.departures.pop();
+    fx.run(owner, { type: 'departure.confirm', departureId: saved.id });
+    expect(fx.state.departures[0]!.status).toBe('confirmed'); expect(fx.state.departures[0]!.catalogueId).toBeUndefined();
+    expect(fx.state.offers[0]).toEqual(frozen); expect(departureCapacity(fx.state, saved.id!).paidChildren).toBe(1);
+  });
   it('allows draft alternatives but rejects a second active Sunday across type/resource/time labels', () => {
     const fx = scenario(); fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') });
     const alternative = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13', { kind: 'keys', catalogueId: 'keys-v1', published: false, operationalReady: false }) });
     expect(() => fx.run(owner, { type: 'departure.publish', departureId: alternative.id, published: true })).toThrow();
     expect(() => fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13', { kind: 'keys', catalogueId: 'keys-v1', ownerResourceId: 'renamed-owner', sonAttending: false,
       departureAt: '2026-12-13T21:00:00Z', returnAt: '2026-12-14T03:00:00Z', fishingStartAt: '2026-12-13T22:00:00Z', fishingEndAt: '2026-12-14T02:00:00Z', transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'other-vehicle' } }) })).toThrow();
+  });
+  it('replaces the complete unheld draft when removing seasonal dates, venue and meeting choices', () => {
+    const fx = scenario(1), saved = fx.run(owner, { type: 'departure.save', departure: fullDay('2027-06-14', { season: 'summer', configuredDate: '2027-06-14', venue: 'Old actual venue', published: false, operationalReady: false,
+      meetingOptions: [{ id: 'old-dropoff', label: 'Old point', mode: 'dropoff', meetAt: '2027-06-14T13:00:00Z', collectAt: '2027-06-14T19:00:00Z' }] }) });
+    const before = structuredClone(fx.state.departures[0]!);
+    const ordinary = fullDay('2026-12-13'); delete ordinary.venue;
+    fx.run(owner, { type: 'departure.save', departureId: saved.id, departure: ordinary });
+    const updated = fx.state.departures[0]!;
+    expect(updated).toMatchObject({ id: saved.id, revision: before.revision + 1, status: 'draft', attendance: before.attendance, published: true });
+    expect(updated.season).toBeUndefined(); expect(updated.configuredDate).toBeUndefined(); expect(updated.venue).toBeUndefined(); expect(updated.meetingOptions).toBeUndefined();
+    expect(() => fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' })).toThrow();
+    fx.run(owner, { type: 'departure.save', departureId: saved.id, departure: fullDay('2026-12-13') });
+    fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' });
+    const frozen = structuredClone(fx.state.offers[0]!.snapshot);
+    expect(() => fx.run(owner, { type: 'departure.save', departureId: saved.id, departure: fullDay('2026-12-20') })).toThrow();
+    expect(fx.state.offers[0]!.snapshot).toEqual(frozen);
+  });
+  it.each(['local', 'keys'] as const)('keeps a blank-venue%s draft editable but refuses a new concrete offer', kind => {
+    const fx = scenario(1), draft = fullDay('2026-12-13', { kind, catalogueId: kind === 'local' ? STANDARD_CATALOGUE_ID : 'keys-v1' }); delete draft.venue;
+    const saved = fx.run(owner, { type: 'departure.save', departure: draft });
+    expect(fx.state.departures[0]!.status).toBe('draft');
+    expect(() => fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' })).toThrow();
+    expect(fx.state.offers).toEqual([]);
+  });
+  it('requires an actual venue for successor payment and confirmation without rewriting its frozen quote', () => {
+    const fx = scenario(1), saved = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') });
+    fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' });
+    const offer = fx.state.offers[0]!;
+    fx.run(owner, { type: 'delivery.record_sent', offerId: offer.id, sentAt: now.toISOString() });
+    fx.run(fx.parent, { type: 'offer.accept', offerId: offer.id, quoteId: offer.quoteId, acceptedDate: offer.snapshot.date, pickupHubId: offer.snapshot.pickupHubId });
+    expect(cardOrderPayable(fx.state.offers[0]!, now, fx.state)).toBe(true);
+    delete fx.state.departures[0]!.venue;
+    expect(cardOrderPayable(fx.state.offers[0]!, now, fx.state)).toBe(false);
+    fx.run(owner, { type: 'cash.record_received', offerId: offer.id, amountMinor: 15000, receiptReference: randomUUID() });
+    const frozen = structuredClone(fx.state.offers[0]!);
+    expect(() => fx.run(owner, { type: 'departure.confirm', departureId: saved.id })).toThrow(); expect(fx.state.offers[0]).toEqual(frozen);
   });
   it('accepts only actually configured published weekday interests and retains withdrawal after unpublishing', () => {
     const fx = scenario(), childId = fx.state.households[0]!.children[0]!.id;
@@ -87,6 +147,14 @@ describe('V6 atomic week purchase and actual per-day value', () => {
       terms: { cancellationBasis: 'actual_component_paid_value', creditTermsAcknowledged: true, note: 'Actual component allocation; existing24h credit terms' } } });
     return { ...fx, fx, ids, prices, week };
   }
+  it('suppresses week sale and verified availability when any actual component venue is missing', () => {
+    const { fx, week, ids } = weekFixture(); delete fx.state.departures.find(row => row.id === ids.at(-1))!.venue;
+    const visible = publishedTripWeeks(fx.state, now, fx.state.households[0]);
+    expect(visible).toHaveLength(1); expect(visible[0]).toMatchObject({ configured: false, available: false, remainingPayingPlaces: null, totalFirstMinor: null, totalSecondMinor: null });
+    expect(visible[0]!.components.at(-1)!.remainingPayingPlaces).toBeNull();
+    expect(() => fx.run(owner, { type: 'week.offer.prepare', weekId: week.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' })).toThrow();
+    expect(fx.state.offers).toEqual([]);
+  });
   it.each([4, 5] as const)('reserves all%d days, accepts all exact quotes, and uses one itemized hosted order with discounted component values', count => {
     const { fx, ids, prices, week } = weekFixture(count), children = fx.state.households[0]!.children.map(child => child.id);
     const prepared = fx.run(owner, { type: 'week.offer.prepare', weekId: week.id, householdId: fx.parent.householdId, childIds: children, ownerNote: '' });
