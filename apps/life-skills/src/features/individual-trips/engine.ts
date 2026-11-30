@@ -121,7 +121,9 @@ function assertSundaySchedule(state: TripState, item: TripDeparture): void {
 function assertCatalogueTiming(item: TripDeparture): void {
   if (item.kind === 'local') {
     ensure(item.catalogueId === STANDARD_CATALOGUE_ID, 'INVALID_REQUEST');
-    ensure(ms(item.fishingEndAt) - ms(item.fishingStartAt) === 360 * 60000 && ms(item.returnAt) - ms(item.departureAt) === 480 * 60000, 'INVALID_REQUEST');
+    // The catalogue stores approximate program targets. Actual ordered times
+    // remain the owner's explicit quote; no invented duration tolerance/gate.
+    ensure(ms(item.departureAt) <= ms(item.fishingStartAt) && ms(item.fishingStartAt) < ms(item.fishingEndAt) && ms(item.fishingEndAt) <= ms(item.returnAt), 'INVALID_REQUEST');
   }
 }
 
