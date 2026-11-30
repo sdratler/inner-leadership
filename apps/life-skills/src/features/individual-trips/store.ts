@@ -14,6 +14,7 @@ import { INDIVIDUAL_TRIP_INTAKE_VERSION, individualTripIntakeClaimSchema, indivi
 import type { TripHousehold, TripOffer } from './contract.ts';
 import type { VerifiedTripInvoice } from './invoice-provider.ts';
 import { settlePurchaseInvoice } from './purchase-ledger.ts';
+import { paymentAnchor,bundleOffers } from './week-payment.ts';
 
 function stable(value:unknown):string {
  if(value===null||typeof value!=='object')return JSON.stringify(value);
@@ -68,7 +69,7 @@ export class IndividualTripStore {
    if(createHash('sha256').update(bytes).digest('hex')!==manifest.sha256)throw Error('INVALID_DIGEST');
    state=JSON.parse(bytes.toString('utf8')) as TripState;
   }catch{throw new AppError('UNAVAILABLE');}
-  if(state.version!==TRIP_VERSION||state.revision!==row.revision||!Array.isArray(state.households)||!Array.isArray(state.offers)||!Array.isArray(state.creditLedger)||!Array.isArray(state.waitlist))throw new AppError('UNAVAILABLE');
+  if(state.version!==TRIP_VERSION||state.revision!==row.revision||!Array.isArray(state.households)||!Array.isArray(state.offers)||!Array.isArray(state.creditLedger)||!Array.isArray(state.waitlist)||state.weeks!==undefined&&!Array.isArray(state.weeks)||state.weekBundles!==undefined&&!Array.isArray(state.weekBundles))throw new AppError('UNAVAILABLE');
   return state;
  }
  private async eligibleParents(tx:SqlSession):Promise<Set<string>>{
@@ -138,6 +139,7 @@ export class IndividualTripStore {
    const offer = state.offers.find(row => row.id === offerId && row.quoteId === quoteId);
    const family = state.households.find(row => row.id === offer?.householdId);
    if (!family || !offer || (scope.role === 'parent' && (family.id !== scope.householdId || family.ownerAccountId !== scope.accountId))) throw new AppError('NOT_FOUND');
+   if (paymentAnchor(state,offer).id!==offer.id) throw new AppError('NOT_FOUND');
    const email = role === 'owner' ? offer.cardOrder?.selection?.email ?? '' : await this.verifiedInvoiceEmail(tx, family);
    const now = this.clock.now(), result = task(state, offer, email, now);
    if (result.changed) {
@@ -158,12 +160,13 @@ export class IndividualTripStore {
    const family = state.households.find(row => row.id === offer.householdId);
    if (!family) throw new AppError('UNAVAILABLE');
    const now = this.clock.now();
-   const priorReceipts=new Set(state.receipts.map(row=>row.id)),finalized=new Set(offer.children.filter(child=>child.cancellationFinalizedAt).map(child=>child.childId));
+   const priorReceipts=new Set(state.receipts.map(row=>row.id)),finalized=new Set(bundleOffers(state,offer).flatMap(component=>component.children.filter(child=>child.cancellationFinalizedAt).map(child=>component.id+':'+child.childId)));
    if (settlePurchaseInvoice(state, offer, invoice, this.config.workspaceId, this.identity.lookupKey, { now, newId: randomUUID })) {
     family.revision++; state.revision++;
     await this.persist(tx, state, now);
     if(this.options.queueMail)return queueTripSettlementMail(tx,{identity:this.identity,tripConfig:this.config,clock:this.clock},state,offer,invoice,
-     state.receipts.filter(row=>row.offerId===offer.id&&!priorReceipts.has(row.id)).map(row=>row.id),offer.children.filter(child=>child.cancellationFinalizedAt&&!finalized.has(child.childId)).map(child=>child.childId));
+     state.receipts.filter(row=>row.offerId===offer.id&&!priorReceipts.has(row.id)).map(row=>row.id),offer.weekBundleId?[]:offer.children.filter(child=>child.cancellationFinalizedAt&&!finalized.has(offer.id+':'+child.childId)).map(child=>child.childId),
+     offer.weekBundleId?bundleOffers(state,offer).flatMap(component=>component.children.filter(child=>child.cancellationFinalizedAt&&!finalized.has(component.id+':'+child.childId)).map(child=>({offerId:component.id,childId:child.childId,finalizedAt:child.cancellationFinalizedAt!}))):undefined);
    }
    return [];
   });
@@ -179,7 +182,8 @@ export class IndividualTripStore {
   if(event.kind==='payment'){
    if(!state.receipts.some(row=>row.id===event.receiptId&&row.householdId===family.id&&row.offerId===offer.id&&row.source==='stripe'))throw new AppError('FORBIDDEN');
   }else if(event.kind!=='cancellation'||!event.childIds.length||!offer.invoice?.allPaymentsReconciled||!['paid','void'].includes(offer.invoice.status)||
-   event.childIds.some(id=>!offer.children.some(child=>child.childId===id&&child.cancellationFinalizedAt)))throw new AppError('FORBIDDEN');
+   (event.cancellationComponents?(!offer.weekBundleId||!event.cancellationComponents.length||event.cancellationComponents.some(reference=>!bundleOffers(state,offer).some(component=>component.id===reference.offerId&&component.children.some(child=>child.childId===reference.childId&&child.cancellationFinalizedAt===reference.finalizedAt)))):
+    event.childIds.some(id=>!offer.children.some(child=>child.childId===id&&child.cancellationFinalizedAt))))throw new AppError('FORBIDDEN');
  }
  async pendingIntakes(actor:Actor):Promise<{drafts:{operationId:string;intake:IndividualTripIntake}[];revision:number}>{
   return this.database.transaction(async tx=>{
@@ -297,6 +301,13 @@ export class IndividualTripStore {
     return{...JSON.parse(unseal(receipt.reply,`trip-operation:${this.config.workspaceId}:${command.operationId}`,this.identity.keyring)) as TripReply,replayed:true};
    }
    const initial=await this.load(tx);
+   if(command.type==='offer.prepare'||command.type==='week.offer.prepare'){
+    const family=initial.households.find(row=>row.id===command.householdId);if(!family)throw new AppError('NOT_FOUND');
+    if(!await one(tx,`SELECT a.id FROM ls_identity.accounts a JOIN ls_identity.account_subjects s ON s.workspace_id=a.workspace_id AND s.account_id=a.id
+     JOIN ls_identity.people p ON p.workspace_id=s.workspace_id AND p.id=s.person_id AND p.kind='adult'
+     JOIN ls_individual_trips.memberships m ON m.workspace_id=a.workspace_id AND m.account_id=a.id
+     WHERE a.workspace_id=$1 AND a.id=$2 AND a.role='parent' AND a.state='active' AND a.email_verified_at IS NOT NULL AND m.state='active' AND m.household_id=$3`,[this.config.workspaceId,family.ownerAccountId,family.id]))throw new AppError('NOT_FOUND');
+   }
    const operationAt=this.clock.now();
    const {state,reply}=applyTripCommand(initial,scope,command,{now:operationAt,newId:randomUUID});
    if(command.type==='household.create'){
