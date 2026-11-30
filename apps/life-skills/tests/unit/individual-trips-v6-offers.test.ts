@@ -30,11 +30,12 @@ function scenario(count = 2) {
 
 describe('V6 standard catalogue and configured dates', () => {
   it('quotes one child at15000 and two actual household siblings at25000, freezes the version and leaves historical labels exact', () => {
-    const fx = scenario(), dep = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') });
+    const fx = scenario(), dep = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13', {venue:'Test pier'}) });
     const first = fx.run(owner, { type: 'offer.prepare', departureId: dep.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' });
     expect(fx.state.offers[0]!.children.map(child => child.amountMinor)).toEqual([15000]);
     fx.run(owner, { type: 'offer.prepare', departureId: dep.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[1]!.id], ownerNote: '' });
     expect(fx.state.offers.flatMap(offer => offer.children.map(child => child.amountMinor))).toEqual([15000, 10000]);
+    expect(fx.state.offers[0]!.snapshot).toMatchObject({venue:"Test pier",pickupHubLabel:"Fixture hub"});
     expect(fx.state.offers[0]!.snapshot.catalogue).toMatchObject({ id: STANDARD_CATALOGUE_ID, fishingMinutes: 360, overallMinutes: 480, baitIncluded: true, rodUseIncluded: true, transportIncluded: true });
     expect(tripFormatLabel(fx.state.offers[0]!.snapshot, 'he')).toBe('טיול דיג ליום שלם');
     expect(tripFormatLabel({ kind: 'local' }, 'en')).toBe('Local fishing trip');

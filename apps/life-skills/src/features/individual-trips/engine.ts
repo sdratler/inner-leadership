@@ -3,10 +3,11 @@ import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
 import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_CATALOGUE_VERSION, isTripDeparturePublished } from './catalogue.ts';
 import { TRIP_WEEK_VERSION, type TripWeek, type TripWeekBundle } from './week-contract.ts';
+import { publishedTripWeeks } from './week-catalogue.ts';
 import { weekComponents } from './week-engine.ts';
 import { bundleOffers, paymentAnchor, paymentOffers } from './week-payment.ts';
 import type { TripGroupSummary } from './contract.ts';
-import { chooseDepartureMeeting, departureMeetings, interestedInDeparture, transportAndActivityCapacity, validateDepartureMeetings } from './trip-meetings.ts';
+import { acceptedDemandOffers, familyDemandRequests, chooseDepartureMeeting, departureMeetings, interestedInDeparture, transportAndActivityCapacity, validateDepartureMeetings } from './trip-meetings.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
 export function initialTripState(): TripState {
@@ -48,11 +49,11 @@ export function departureCapacity(state: TripState, itemOrId: TripDeparture | st
   const capacity = transportAndActivityCapacity(state, item, nonpayingChildren);
   const relevant = state.offers.filter(row => row.departureId === item.id);
   const paidChildren = sum(relevant.map(row => row.children.filter(child => child.status === 'confirmed' && !child.cancellationReceivedAt && paidMinor(state, row, child) >= child.amountMinor && row.acceptedAt !== null).length));
-  return { ...capacity, desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, heldPayingChildren: capacity.occupiedPayingChildren - paidChildren, paidChildren, minimumPaid: item.minimumPaid, minimumFeasible: item.minimumPaid <= capacity.maximumPayingChildren };
+  return { ...capacity, desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, heldPayingChildren: capacity.occupiedPayingChildren - paidChildren, paidChildren, minimumPaid: item.minimumPaid, minimumFeasible: capacity.existingRidersFit && item.minimumPaid <= capacity.maximumPayingChildren };
 }
 
 function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date): boolean {
-  return item.published === true && (item.status === 'draft' || item.status === 'confirmed') && ms(item.departureAt) > now.getTime() &&
+  return isTripDeparturePublished(item) && ms(item.departureAt) > now.getTime() &&
     family.children.some(child => isCurrentTripChildEligible(child) && child.mediaUse === (item.mediaGroup === 'yes'));
 }
 
@@ -63,14 +64,14 @@ function groupSummary(state: TripState, item: TripDeparture, eligibleParents: Re
     paidPlaces:c.paidChildren, minimumPaid:item.minimumPaid, placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
     remainingActivityPlaces:c.remainingActivityPlaces, remainingTransportPlaces:c.remainingTransportPlaces, remainingPlaces:c.availablePayingChildren,
     offerable:item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible,
-    season:item.season, catalogueId:item.catalogueId, meetings:departureMeetings(item)};
+    season:item.season, catalogueId:item.catalogueId, ...(item.venue ? {venue:item.venue} : {}), meetings:departureMeetings(item)};
 }
 
 /** Demand counts unique child identities; an any-of group never becomes N boys. */
 export function tripDemand(state: TripState) {
   const unique = new Set<string>(), byOption = new Map<string, { date: string; kind: 'local' | 'keys'; childIds: Set<string>; allChildIds: Set<string>; anyChildIds: Set<string> }>();
-  for (const family of state.households) for (const request of family.availability.filter(row => row.status === 'interested')) {
-    const accepted = state.offers.filter(offer => offer.householdId === family.id && offer.acceptedAt && offer.children.some(child => child.childId === request.childId && activeChild(child) && child.requestGroupIds.includes(request.id)));
+  for (const family of state.households) for (const request of familyDemandRequests(state,family).filter(row => row.status === 'interested')) {
+    const accepted = acceptedDemandOffers(state,family.id,request);
     if (request.selection === 'any' && accepted.length) continue;
     const options = request.options.filter(option => !accepted.some(offer => offer.snapshot.date === option.date && offer.snapshot.kind === option.kind));
     if (options.length) unique.add(request.childId);
@@ -106,9 +107,9 @@ export function projectTripState(state: TripState, actor: TripActor, now = new D
   result.receipts = result.receipts.filter(row => row.householdId === family.id).map(row=>({...row,...(row.creditResolutions?{creditResolutions:row.creditResolutions.map(resolution=>({...resolution,note:'',ownerAccountId:''}))}:{})})); result.allocations = result.allocations.filter(row => row.householdId === family.id); result.creditLedger = result.creditLedger.filter(row => row.householdId === family.id);
   result.waitlist=result.waitlist.filter(row=>row.householdId===family.id).map(row=>({...row,note:''}));
   result.weekBundles = (result.weekBundles ?? []).filter(row => row.householdId === family.id);
-  // Owner configuration never substitutes for the separate eligible-family,
-  // full-state-derived publishedTripWeeks DTO attached by the native store.
-  result.weeks = [];
+  // Keep owner configuration private; publish only the eligible-family DTO.
+  result.publishedWeeks = publishedTripWeeks(state,now,family);
+  delete result.weeks;
   return result;
 }
 
@@ -328,7 +329,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const options = command.options.map(option => {
       const previous = existing?.options.find(row => row.date===option.date && row.kind===option.kind);
       const sameAreas = previous && previous.pickupAreas.length===option.pickupAreas.length && previous.pickupAreas.every(area => option.pickupAreas.includes(area));
-      return sameAreas && previous.meetingChoices ? {...option,meetingChoices:structuredClone(previous.meetingChoices)} : option;
+      return sameAreas && previous.meetingChoices ? {...option,meetingChoices:structuredClone(previous.meetingChoices),...(previous.onlySelectedMeetings ? {onlySelectedMeetings:true} : {})} : option;
     });
     const value = { id: existing?.id ?? nextId(), childId: command.childId, selection: command.selection, options, note: command.note, status: 'interested' as const, createdAt: existing?.createdAt ?? now, history };
     if (existing) Object.assign(existing, value); else family.availability.push(value);
@@ -382,16 +383,19 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
   } else if (command.type === 'week.request') {
     const family = parent ?? fail('FORBIDDEN'), week = state.weeks?.find(row => row.id === command.weekId && row.published) ?? fail('NOT_FOUND');
     const components = weekComponents(state, week); ensure(components.length === week.componentCount && components.every(component => ms(component.departureAt) > context.now.getTime()));
+    ensure(week.revision===command.weekRevision && components.length===command.dates.length &&
+      components.every((component,index)=>nyDate(component.departureAt)===command.dates[index]));
     ensure(command.childIds.every(id => family.children.some(child => child.id === id)), 'NOT_FOUND');
     ensure(command.childIds.every(id => { const child = family.children.find(row => row.id === id)!; return isCurrentTripChildEligible(child) && components.every(component => child.mediaUse === (component.mediaGroup === 'yes')); }), 'INVALID_REQUEST');
     const existing = family.weekInterests?.find(row => row.weekId === week.id), history = existing?.history ?? [];
-    if (existing) history.push({ weekRevision: existing.weekRevision, dates: existing.dates, childIds: existing.childIds, status: existing.status, note: existing.note, replacedAt: now });
+    if (existing) history.push({ weekRevision: existing.weekRevision, dates: existing.dates, ...(existing.components ? {components:existing.components} : {}), childIds: existing.childIds, status: existing.status, note: existing.note, replacedAt: now });
     const interest = { id: existing?.id ?? nextId(), weekId: week.id, weekRevision: week.revision, title: week.title, startDate: week.startDate,
-      dates: components.map(component => nyDate(component.departureAt)), childIds: command.childIds, status: 'interested' as const, note: command.note, requestedAt: existing?.requestedAt ?? now, history };
+      dates: components.map(component => nyDate(component.departureAt)),
+      components:components.map(component => ({departureId:component.id, date:nyDate(component.departureAt), kind:component.kind})), childIds: command.childIds, status: 'interested' as const, note: command.note, requestedAt: existing?.requestedAt ?? now, history };
     if (existing) Object.assign(existing, interest); else (family.weekInterests ??= []).push(interest); touched.add(family.id); reply.id = interest.id;
   } else if (command.type === 'week.withdraw') {
     const family = parent ?? fail('FORBIDDEN'), interest = family.weekInterests?.find(row => row.id === command.interestId) ?? fail('NOT_FOUND');
-    if (interest.status !== 'withdrawn') interest.history.push({ weekRevision: interest.weekRevision, dates: interest.dates, childIds: interest.childIds, status: interest.status, note: interest.note, replacedAt: now });
+    if (interest.status !== 'withdrawn') interest.history.push({ weekRevision: interest.weekRevision, dates: interest.dates, ...(interest.components ? {components:interest.components} : {}), childIds: interest.childIds, status: interest.status, note: interest.note, replacedAt: now });
     interest.status = 'withdrawn'; touched.add(family.id); reply.id = interest.id;
   } else if (command.type === 'week.offer.prepare') {
     const week = state.weeks?.find(row => row.id === command.weekId) ?? fail('NOT_FOUND'), components = weekComponents(state, week, true);
@@ -465,7 +469,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
       id, quoteId: nextId(), householdId: family.id, departureId: item.id, priceVersion: state.priceVersion,
       snapshot: { catalogue: item.kind === 'local' ? { ...STANDARD_TRIP_TERMS } : { version: TRIP_CATALOGUE_VERSION, id: 'keys-v1', fishingMinutes: (ms(item.fishingEndAt) - ms(item.fishingStartAt)) / 60000,
         overallMinutes: (ms(item.returnAt) - ms(item.departureAt)) / 60000 }, ...(item.season ? { season: item.season } : {}),
-        kind: item.kind, date: nyDate(item.departureAt), pickupHubId: meeting.id, pickupHubLabel: meeting.label, ...(command.meetingId ? {meeting:{...meeting}} : {}), departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
+        kind: item.kind, date: nyDate(item.departureAt), ...(item.venue ? {venue:item.venue} : {}), pickupHubId: meeting.id, pickupHubLabel: meeting.label, ...(command.meetingId ? {meeting:{...meeting}} : {}), departureAt: item.departureAt, returnAt: item.returnAt, fishingStartAt: item.fishingStartAt, fishingEndAt: item.fishingEndAt, equipment: item.equipment, water: item.water, mediaGroup: item.mediaGroup, termsVersion: TRIP_VERSION },
       children: children.map((child, index) => ({ childId: child.id, childName: child.name, requestGroupIds: requestGroups.get(child.id)!, requestGroupSelections: requestGroups.get(child.id)!.map(id => ({ id, selection: family.availability.find(row => row.id === id)!.selection })), fareTier: existingSiblings + index === 0 ? 'first' : 'sibling', amountMinor: existingSiblings + index === 0 ? price.firstMinor : price.siblingMinor, status: 'held', cancellationReceivedAt: null, cancellationReason: null, cancellationFinalizedAt: null, creditRestoredMinor: 0 })),
       deliveryState: 'pending_delivery', preparedAt: now, sentAt: null, paymentDeadline: null, acceptedAt: null, status: 'pending_delivery', invoice: null, paymentUnknown: false, expirationRequestedAt: null, ownerNote: command.ownerNote, exceptions: [],
     };

@@ -6,6 +6,7 @@ export type TripWeek = { id: string; revision: number; title: string; startDate:
 export type TripWeekBundle = { id: string; version: typeof TRIP_WEEK_VERSION; quoteId: string; householdId: string;
   weekId: string; weekRevision: number; title: string; startDate: string; paymentOfferId: string; componentOfferIds: string[];
   components: (TripWeekPrice & { offerId: string; date: string })[]; terms: TripWeekTerms; createdAt: string };
-export type TripWeekInterest = { id: string; weekId: string; weekRevision: number; title: string; startDate: string; dates: string[];
+export type WeekRequestedDate = { departureId: string; date: string; kind: 'local' | 'keys' };
+export type TripWeekInterest = { id: string; weekId: string; weekRevision: number; title: string; startDate: string; dates: string[]; components?: WeekRequestedDate[];
   childIds: string[]; status: 'interested' | 'withdrawn'; note: string; requestedAt: string;
-  history: { weekRevision: number; dates: string[]; childIds: string[]; status: 'interested' | 'withdrawn'; note: string; replacedAt: string }[] };
+  history: { weekRevision: number; dates: string[]; components?: WeekRequestedDate[]; childIds: string[]; status: 'interested' | 'withdrawn'; note: string; replacedAt: string }[] };

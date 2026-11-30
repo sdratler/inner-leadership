@@ -5,11 +5,11 @@ import { weekComponents, isTripWeekPriced, tripCalendarDate } from './week-engin
 import { departureCapacity } from './engine.ts';
 
 export interface PublishedTripWeek {
-  id: string; title: string; startDate: string; componentCount: 4 | 5; configured: boolean; available: boolean;
+  id: string; revision: number; title: string; startDate: string; componentCount: 4 | 5; configured: boolean; available: boolean;
   remainingPayingPlaces: number | null; totalFirstMinor: number | null; totalSecondMinor: number | null; terms: TripWeekTerms | null;
   eligibleChildIds?: string[];
   components: { departureId: string; date: string; kind: TripKind; catalogueId?: TripCatalogueId; season?: TripSeason;
-    pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string;
+    venue?: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string;
     firstMinor: number | null; secondMinor: number | null; remainingPayingPlaces: number | null }[];
 }
 /** Full native state only. Output contains no family, contact, roster or vehicle. */
@@ -28,12 +28,12 @@ export function publishedTripWeeks(state: TripState, now: Date, family?: TripHou
         const ready = departure.operationalReady && departure.pickupHub.permissionConfirmed && departure.transport.verified && capacity.minimumFeasible;
         return { departureId: departure.id, date: tripCalendarDate(departure.departureAt), kind: departure.kind,
           ...(departure.catalogueId ? { catalogueId: departure.catalogueId } : {}), ...(departure.season ? { season: departure.season } : {}),
-          pickupHubId: departure.pickupHub.id, pickupHubLabel: departure.pickupHub.label, departureAt: departure.departureAt, returnAt: departure.returnAt,
+          ...(departure.venue ? {venue:departure.venue} : {}), pickupHubId: departure.pickupHub.id, pickupHubLabel: departure.pickupHub.label, departureAt: departure.departureAt, returnAt: departure.returnAt,
           fishingStartAt: departure.fishingStartAt, fishingEndAt: departure.fishingEndAt, firstMinor: price?.firstMinor ?? null, secondMinor: price?.secondMinor ?? null,
           remainingPayingPlaces: ready ? capacity.availablePayingChildren : null };
       });
       const allReady = components.every(row => row.remainingPayingPlaces !== null), remainingPayingPlaces = allReady ? Math.min(...components.map(row => row.remainingPayingPlaces!)) : null;
-      result.push({ id: week.id, title: week.title, startDate: week.startDate, componentCount: week.componentCount, configured,...(eligibleChildIds?{eligibleChildIds}:{}),
+      result.push({ id: week.id, revision:week.revision, title: week.title, startDate: week.startDate, componentCount: week.componentCount, configured,...(eligibleChildIds?{eligibleChildIds}:{}),
         available: configured && remainingPayingPlaces !== null && remainingPayingPlaces > 0, remainingPayingPlaces,
         totalFirstMinor: configured ? components.reduce((sum, row) => sum + row.firstMinor!, 0) : null,
         totalSecondMinor: configured ? components.reduce((sum, row) => sum + row.secondMinor!, 0) : null, terms: week.terms ? structuredClone(week.terms) : null, components });

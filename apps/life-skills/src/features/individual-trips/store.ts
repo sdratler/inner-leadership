@@ -42,6 +42,20 @@ export class IndividualTripStore {
   if(member?.state==='revoked'||!member&&!enroll)throw new AppError('NOT_FOUND');
   return{accountId:current.id,role:'parent',...(member?{householdId:member.householdId}:{})};
  }
+ /** Resolve a generic sign-in bookmark without reading any family's trip records. */
+ async hasFishingFamilyEntry(actor:Actor):Promise<boolean>{
+  return this.database.transaction(async tx=>{
+   let parent:TripActor;
+   try { parent=await this.scope(tx,actor,true); }
+   catch(error){ if(error instanceof AppError && (error.code==='NOT_FOUND'||error.code==='FORBIDDEN'))return false; throw error; }
+   if(parent.role!=='parent')return false;
+   if(parent.householdId)return true;
+   return Boolean(await one(tx,`SELECT 1 FROM ls_individual_trips.pending_intakes p
+    WHERE workspace_id=$1 AND account_id=$2 AND version=$3 AND claimed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM ls_individual_trips.operations o WHERE o.workspace_id=p.workspace_id AND o.operation_id=p.operation_id AND o.actor_account_id=p.account_id)
+    LIMIT 1`,[this.config.workspaceId,parent.accountId,INDIVIDUAL_TRIP_INTAKE_VERSION]));
+  });
+ }
  private async load(tx:SqlSession):Promise<TripState>{
   const row=await one<StoredState>(tx,'SELECT revision,payload_ciphertext AS payload FROM ls_individual_trips.state WHERE workspace_id=$1 FOR UPDATE',[this.config.workspaceId]);
   if(!row)return initialTripState();

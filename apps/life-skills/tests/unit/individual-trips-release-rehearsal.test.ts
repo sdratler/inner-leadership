@@ -7,7 +7,7 @@ import {expect,it} from 'vitest';
 import {requirePgliteMemoryEnvironment} from '../fixtures/pglite-memory-environment.ts';
 import {migrate} from '../../src/db/migration-runner.ts';
 import {releaseTripTables,tripDigest,tripReleaseCatalog,tripReleaseProof,type TripReleaseClient,type TripReleaseProof,
-  INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256,INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256} from '../../src/db/individual-trip-release.ts';
+  FISHING_RECOGNITION_CATALOG_SHA256,INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256,INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256} from '../../src/db/individual-trip-release.ts';
 import type {AppliedMigration} from '../../src/db/migration-plan.ts';
 import {INDIVIDUAL_TRIP_INTAKE_MIGRATION} from '../../src/db/individual-trip-migration.ts';
 
@@ -122,5 +122,20 @@ it.each(['complete','selective'] as const)('restores a fresh %s predecessor, rol
     await expect(db.query("INSERT INTO ls_individual_trips.pending_intakes VALUES($1,$2,$3,'fishing-trip-intake-v1','synthetic-private-intake',$4,NULL)",[ids.workspace,randomUUID(),ids.account,ids.at])).rejects.toThrow(/foreign key/);
     expect((await runRelease(db,proof,false)).applied).toBe(0);
     expect(await originalRows(db)).toEqual(beforeRows);
+    const priorLedger=await ledger(db), priorHash=tripDigest(JSON.stringify(priorLedger));
+    const recognized=await trialCatalog(db,74);
+    expect(recognized).toEqual({tables:16,sha256:FISHING_RECOGNITION_CATALOG_SHA256});
+    const recognitionProof=tripReleaseProof.parse({...proof,migrationSha256:files[74]!.checksum,restore:{
+      ...proof.restore,beforeLedgerSha256:priorHash,rollbackLedgerSha256:priorHash,beforeCatalogSha256:afterCatalog.sha256,
+      rollbackCatalogSha256:afterCatalog.sha256,afterCatalogSha256:recognized.sha256}});
+    await expect(runRelease(db,recognitionProof,false)).rejects.toThrow('TRIP_RELEASE_SCHEMA_PENDING');
+    await db.exec('BEGIN; CREATE TABLE ls_individual_trips.recognition_media(synthetic integer)');
+    await expect(releaseTripTables(client(db),files,recognitionProof,true)).rejects.toThrow('TRIP_RELEASE_CATALOG_MISMATCH');
+    await db.exec('ROLLBACK');
+    expect((await runRelease(db,recognitionProof)).applied).toBe(1);
+    expect((await runRelease(db,recognitionProof,false)).applied).toBe(0);
+    expect(await tripReleaseCatalog(client(db),'before-recognition')).toEqual(afterCatalog);
+    expect(await originalRows(db)).toEqual(beforeRows);
+    for(const table of ['pending_intakes','recovery_requests'])expect((await db.query<{n:number}>(`SELECT count(*)::integer AS n FROM ls_individual_trips.${table}`)).rows[0]?.n).toBe(1);
   }finally{await db.close();}
 },120000);

@@ -1,5 +1,25 @@
 # Verified engineering changes
 
+## 2026-11-30 · Fishing Version 6 integration
+
+`JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / HANDOVER-01 / DASHBOARD-02 / TRIP-OFFER-03 / SEASONAL-PLAN-02 / AWARDS-01`.
+Integration branch `codex/fishing-v6-source-20261130` started at `a66498b6` over deployed main `c227704660c21050a5d95ebf2e3e8db3e9b7ee54`. The November 29 handover file has SHA-256 `59707390828ffcc4a3bad3063dfe8fc95700f1374c991b239b82810e2ef5ece3`.
+`FORM-FIRST-01`, `PURCHASE-AGE-01`, prior `ALIGNMENT-01 / CLARIFICATION-01`, accepted quotes and individual media permissions carry forward.
+
+**Source read.** Start here revision `AHj4eMTp_oCsFZuJYNH5ZNHBxDzPc6tfEXB3Nb42NgG_aM8P-RTQ5o8mJ3RrEJXMTwXp51U-tVkONrZqkNuBZzcHxwKUm3noSgkZ8cU3jBg`. The matching owner revisions consumed were
+
+- Continuation `AHj4eMSVL8CQJyQFIJ60DSg5Zc81-7atJGx8wW97mjnr5k8KPEPJc0WjEOcBYC3SGt4zMsKFiIpiFT0PZWLg9u5gv9EW8EL7rCxwUeC3u_0`
+- Fishing decisions and mixed transition log `AHj4eMQg-746WP6cqh5tj5l_qISvXbxIHpfvEXySsVS3z-O-cJrXkxDGww0BcvKizVupWY148SyMY5W3F_dG-aQK48EnmE8qSinmho8HzLQ`
+- Product `AHj4eMTCDoyJX8jgoPVJXUlu6A25GfNcAuDkBtST9ib41Zc-6jLkDG-eWvn2aATGE8OZubwYQ136KahgheyCa3cR-GJ9W86Anz7scCI54hE`
+- Architecture `AHj4eMRJPJAOLwpF_N4pfl4Fq1FzAAbRZUQOOQUX2YRh61kij_nYkbo3TQ3xfIabxpJOsdbaBJ2OaUDvq8ZMd-CS7EoNk3Oq9eSczAfdXAA`
+- UI `AHj4eMSNzIdzn4NllU4Ox5odTK7uSPRfyH-5Fr1TRF3c92Wb7wgkh-Vb6WJ_Flsgb5vU5eLJAmNiibCO0LE-ww8zkChmzFltqTFXfaU9kcg`
+- Website `AHj4eMRI6-df2xK4HR--xtKbWMYXaaa7TjZPEHVwAIYROeEfQv6Mm2lMt6pCrYcb5wZvHJ5iJqwS4Po-HxVDHli1JXW4DmQgjmwJP-KBN0E`
+- Brand `AHj4eMRTdScqtAUe_M2ZEpHvD06SdodUKx7HCAgnpRF3Ubyy1tah-oaRls7w3sriWqlIi0ntArdKk8nirs6lz_YfYLvtuBKdBqdXpRTbGwg`
+- Program and Operations `AHj4eMTXsNRdeyqjIPIkztpwjW-iQMPh5BUERvJZaCZcX4O4DyCfQAxqggJzcoEyiKJexU-Cb440Y3mTpXt_JqGpl-lqKBOjKsnCXjbsRY0`
+- Delivery `AHj4eMQPqTSeUfBcsRokmbAsBtgL6fK3Wq5nD2QVw8y7SBBvA3N51FUy2iuC2UlrUqJo-qrGxb-5YJII3k4xIHqF2BASPn_Olhtlle0OuEo`
+
+**Implemented and tested locally.** Commit `57ee3a50` adds an aggregate group summary restricted to each eligible Fishing family, fresh verified-family demand counts, voluntary alternate meeting choices and separate activity and vehicle capacity. The two new engine cases passed alongside 41 existing cases. The recognition migration rehearsal preserved the 11-table predecessor and rolled back on both complete and selective test ledgers. Production backup was encrypted and its authenticated readback succeeded on November 30. Full candidate review, deployment and live verification have separate receipts.
+
 ## 29 November 2026 — Night-fishing photograph in Past Trips
 
 MEDIA-01 continues the existing dated Fishing gallery. The owner confirmed both pictured boys are cleared for the public English and Hebrew Past Trips galleries only, dated November 29, 2026. Brand's scoped permission was read directly at revision `AHj4eMQpuR8YzxKCwB4gmEsHC2gGqnZUQWZRk9oL2IfRF58nRG2CScisDcc8maxgG00vyWMGXsS3xGVKwcCogIF99oJ1RWb2pYKbrCDjVOI`. The original remains private/unshared. This does not authorize social previews, advertisements, awards or other reuse. The date is the owner's requested label; no venue, species, identity or capture-time claim is added.

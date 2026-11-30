@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TripCatalogueId, TripCatalogueSnapshot, TripSeason } from './catalogue.ts';
+import type { PublishedTripWeek } from './week-catalogue.ts';
 import type { TripWeek, TripWeekBundle, TripWeekInterest } from './week-contract.ts';
 
 export const TRIP_VERSION = 'JLFA-INDIVIDUAL-TRIPS-20261127-v1' as const;
@@ -28,7 +29,7 @@ export type TripWhatsAppConsent = { version: typeof TRIP_WHATSAPP_CONSENT_VERSIO
 export type TripOwnerContact = { householdId: string; eligibleParent: boolean; phoneE164: string | null; whatsappAllowed: boolean };
 export type TripMeeting = { id: string; label: string; mode: 'transport' | 'dropoff'; meetAt: string; collectAt: string };
 export type TripMeetingChoice = { departureId: string; meetingId: string };
-export type TripOption = { date: string; kind: TripKind; pickupAreas: string[]; meetingChoices?: TripMeetingChoice[] };
+export type TripOption = { date: string; kind: TripKind; pickupAreas: string[]; meetingChoices?: TripMeetingChoice[]; onlySelectedMeetings?: boolean };
 export type TripAvailability = { id: string; childId: string; selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; createdAt: string; history: { selection: 'all' | 'any'; options: TripOption[]; note: string; status: 'interested' | 'withdrawn'; replacedAt: string }[] };
 type TripSeasonalSelection = { childIds: string[]; periods: ('before' | 'during' | 'after' | 'dates_unsure')[]; possibleWeeks: string[]; pickupAreas: string[]; note: string; status: 'interested' | 'withdrawn' };
 export type TripSeasonalInterest = TripSeasonalSelection & { id: string; season: 'summer' | 'pesach' | 'midwinter'; year: number; history?: (TripSeasonalSelection & { replacedAt: string })[] };
@@ -42,7 +43,7 @@ export type TripPrice = { firstMinor: number; siblingMinor: number };
 export type TripMeetingOption = TripMeeting;
 export type TripDepartureInput = {
   catalogueId?: TripCatalogueId | undefined; season?: TripSeason | undefined; published?: boolean | undefined; configuredDate?: string | undefined;
-  kind: TripKind; title: string; desiredChildLimit: number; activityChildLimit: number;
+  kind: TripKind; title: string; venue?: string | undefined; desiredChildLimit: number; activityChildLimit: number;
   sonAttending: boolean; otherNonpayingChildren: { id: string; name: string }[];
   transport: { verified: boolean; totalSeats: number; driverAdults: number; otherAdults: number; vehicleId: string };
   ownerResourceId: string; minimumPaid: number; operationalReady: boolean;
@@ -52,7 +53,7 @@ export type TripDepartureInput = {
   mediaGroup: 'yes' | 'no'; equipment: string; water: string;
 };
 export type TripDeparture = TripDepartureInput & { id: string; revision: number; timeZone: typeof TRIP_TIME_ZONE; status: 'draft' | 'confirmed' | 'completed' | 'cancelled'; attendance: { childId: string; present: boolean; recordedAt: string }[] };
-export type TripGroupSummary = Pick<TripDeparture, 'kind' | 'title' | 'status' | 'departureAt' | 'returnAt' | 'fishingStartAt' | 'fishingEndAt' | 'season' | 'catalogueId'> & {
+export type TripGroupSummary = Pick<TripDeparture, 'kind' | 'title' | 'venue' | 'status' | 'departureAt' | 'returnAt' | 'fishingStartAt' | 'fishingEndAt' | 'season' | 'catalogueId'> & {
   offerable: boolean;
   departureId: string; date: string; interestedChildren: number; paidPlaces: number; minimumPaid: number; placesNeeded: number;
   remainingActivityPlaces: number; remainingTransportPlaces: number; remainingPlaces: number; meetings: TripMeeting[];
@@ -61,7 +62,7 @@ export type TripQuoteChild = { childId: string; childName: string; requestGroupI
 export type TripOffer = {
   weekBundleId?: string;
   id: string; quoteId: string; householdId: string; departureId: string; priceVersion: number;
-  snapshot: { meeting?: TripMeeting; catalogue?: TripCatalogueSnapshot; season?: TripSeason; packageComponent?: { bundleId: string; weekTitle: string; firstMinor: number; secondMinor: number; cancellationBasis: 'actual_component_paid_value' }; kind: TripKind; date: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string; equipment: string; water: string; mediaGroup: 'yes' | 'no'; termsVersion: typeof TRIP_VERSION };
+  snapshot: { venue?: string; meeting?: TripMeeting; catalogue?: TripCatalogueSnapshot; season?: TripSeason; packageComponent?: { bundleId: string; weekTitle: string; firstMinor: number; secondMinor: number; cancellationBasis: 'actual_component_paid_value' }; kind: TripKind; date: string; pickupHubId: string; pickupHubLabel: string; departureAt: string; returnAt: string; fishingStartAt: string; fishingEndAt: string; equipment: string; water: string; mediaGroup: 'yes' | 'no'; termsVersion: typeof TRIP_VERSION };
   children: TripQuoteChild[]; deliveryState: 'pending_delivery' | 'sent' | 'unknown' | 'cancelled';
   preparedAt: string; sentAt: string | null; paymentDeadline: string | null; acceptedAt: string | null;
   status: 'pending_delivery' | 'offered' | 'accepted' | 'partially_paid' | 'confirmed' | 'reconciliation_required' | 'expired' | 'cancelled';
@@ -76,7 +77,7 @@ export type TripReceipt = { id: string; householdId: string; offerId: string; so
 export type TripAllocation = { id: string; householdId: string; offerId: string; childId: string; amountMinor: number; source: 'receipt' | 'credit'; sourceId: string; restoredAt: string | null };
 export type TripCreditEntry = { id: string; householdId: string; amountMinor: number; kind: 'cancellation_credit' | 'credit_spent' | 'reconciliation_credit'; offerId: string; childId: string | null; allocationIds: string[]; receiptId?:string; at: string };
 export type TripWaitlist={id:string;householdId:string;childId:string;departureId:string;status:'waiting'|'offered'|'withdrawn';note:string;createdAt:string;updatedAt:string};
-export type TripState = { version: typeof TRIP_VERSION; revision: number; priceVersion: number; prices: Record<TripKind, TripPrice>; households: TripHousehold[]; departures: TripDeparture[]; offers: TripOffer[]; receipts: TripReceipt[]; allocations: TripAllocation[]; creditLedger: TripCreditEntry[];waitlist:TripWaitlist[]; weeks?: TripWeek[]; weekBundles?: TripWeekBundle[]; groupSummaries?: TripGroupSummary[] };
+export type TripState = { version: typeof TRIP_VERSION; revision: number; priceVersion: number; prices: Record<TripKind, TripPrice>; households: TripHousehold[]; departures: TripDeparture[]; offers: TripOffer[]; receipts: TripReceipt[]; allocations: TripAllocation[]; creditLedger: TripCreditEntry[];waitlist:TripWaitlist[]; weeks?: TripWeek[]; publishedWeeks?: PublishedTripWeek[]; weekBundles?: TripWeekBundle[]; groupSummaries?: TripGroupSummary[] };
 export type TripReply = { id?: string; householdId?: string; revision: number; status: string; receiptId?: string; offerId?: string; creditMinor?: number; replayed?: boolean; bundleId?: string; offerIds?: string[] };
 export type TripCommandContext = { now: Date; newId(): string; weekBundleId?: string };
 
@@ -94,7 +95,7 @@ export const tripProfileSchema = z.object({ guardianName: label, phone: z.string
 export const tripChildSchema = z.object({ name: label, age: z.number().int().min(1).max(17), mediaUse: z.boolean(), fishingExperience: note, ownsRod: z.boolean() }).strict();
 export const tripDepartureSchema = z.object({
   catalogueId: z.enum(['standard-full-day-v1', 'keys-v1']).optional(), season: z.enum(['midwinter', 'pesach', 'summer']).optional(), published: z.boolean().optional(), configuredDate: date.optional(),
-  kind: z.enum(['local', 'keys']), title: label, desiredChildLimit: z.number().int().min(1).max(60), activityChildLimit: z.number().int().min(1).max(60),
+  kind: z.enum(['local', 'keys']), title: label, venue: label.optional(), desiredChildLimit: z.number().int().min(1).max(60), activityChildLimit: z.number().int().min(1).max(60),
   sonAttending: z.boolean().default(true), otherNonpayingChildren: z.array(z.object({ id, name: label }).strict()).max(15).default([]),
   transport: z.object({ verified: z.boolean(), totalSeats: z.number().int().min(0).max(80), driverAdults: z.number().int().min(0).max(8), otherAdults: z.number().int().min(0).max(15), vehicleId: label }).strict(),
   ownerResourceId: label, minimumPaid: z.number().int().min(1).max(60), operationalReady: z.boolean(),
@@ -123,7 +124,7 @@ export const tripCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('offer.prepare'), departureId: id, householdId: id, childIds, ownerNote: note, meetingId: label.optional(), requestBindings: z.array(z.object({ childId: id, requestId: id }).strict()).max(15).default([]) }).strict(),
   z.object({ ...base, type: z.literal('week.save'), weekId: id.optional(), week: z.object({ title: label, startDate: date, componentCount: z.union([z.literal(4), z.literal(5)]), departureIds: z.array(id).max(5), published: z.boolean(), prices: z.array(z.object({ departureId: id, firstMinor: money, secondMinor: money }).strict()).min(4).max(5).nullable(), terms: z.object({ cancellationBasis: z.literal('actual_component_paid_value'), creditTermsAcknowledged: z.literal(true), note }).strict().nullable() }).strict() }).strict(),
   z.object({ ...base, type: z.literal('week.offer.prepare'), weekId: id, householdId: id, childIds, ownerNote: note, meetingIds: z.record(id, label).optional() }).strict(),
-  z.object({ ...base, type: z.literal('week.request'), weekId: id, childIds, note }).strict(),
+  z.object({ ...base, type: z.literal('week.request'), weekId: id, weekRevision:z.number().int().positive(), dates:z.array(date).min(4).max(5), childIds, note }).strict(),
   z.object({ ...base, type: z.literal('week.withdraw'), interestId: id }).strict(),
   z.object({ ...base, type: z.literal('week.accept'), bundleId: id, quoteId: id, components: z.array(z.object({ offerId: id, quoteId: id, acceptedDate: date, pickupHubId: label }).strict()).min(4).max(5) }).strict(),
   z.object({ ...base, type: z.literal('delivery.record_sent'), offerId: id, sentAt: instant, shortNoticeDeadline: instant.optional() }).strict(),

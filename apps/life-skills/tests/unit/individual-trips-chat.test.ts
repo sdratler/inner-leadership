@@ -12,10 +12,10 @@ it('reads and changes the same native record as the UI service, with conflict, c
  const invoke=(input:SignedTripChatInput)=>chat.execute(input,tripChatSignature(grant.secret,input));
  let initial=request('read');expect(await invoke(initial)).toMatchObject({revision:0});
  await expect(invoke(initial)).rejects.toMatchObject({code:'CONFLICT'});
- const changed=request('command',{type:'prices.update',operationId:randomUUID(),expectedRevision:0,local:{firstMinor:15100,siblingMinor:10100},keys:{firstMinor:30100,siblingMinor:25100}});
+ const changed=request('command',{type:'prices.update',operationId:randomUUID(),expectedRevision:0,local:{firstMinor:15000,siblingMinor:10000},keys:{firstMinor:30100,siblingMinor:25100}});
  expect(await invoke(changed)).toMatchObject({revision:1});
- expect((await trips.read(owner.actor)).prices.local.firstMinor).toBe(15100);
- expect(await invoke(request('read'))).toMatchObject({revision:1,prices:{local:{firstMinor:15100}}});
+ expect((await trips.read(owner.actor)).prices.keys.firstMinor).toBe(30100);
+ expect(await invoke(request('read'))).toMatchObject({revision:1,prices:{local:{firstMinor:15000},keys:{firstMinor:30100}}});
  expect(await invoke({...changed,nonce:randomUUID()})).toMatchObject({replayed:true,revision:1});
  await expect(invoke(request('command',{...changed.command!,operationId:randomUUID()}))).rejects.toMatchObject({code:'CONFLICT'});
  initial={...request('read'),callerId:'different:caller'};await expect(invoke(initial)).rejects.toMatchObject({code:'UNAUTHENTICATED'});

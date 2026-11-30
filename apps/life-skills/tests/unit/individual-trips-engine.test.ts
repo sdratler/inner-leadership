@@ -36,11 +36,23 @@ function allocatedLive(state: TripState) { return state.allocations.filter(row =
 describe('published group progress and voluntary meeting changes', () => {
   const alt = {id:'pier',label:'Pier meeting point',mode:'dropoff' as const,meetAt:'2026-12-06T15:30:00Z',collectAt:'2026-12-06T18:30:00Z'};
   const date = '2026-12-06';
+  it('requires a verified seat for every existing rider even when other children may meet at the pier',()=>{
+    const h=new Harness(),parent=h.family();
+    const roster={sonAttending:true,otherNonpayingChildren:[{id:randomUUID(),name:'Another nonpaying child'}]};
+    const vehicle={verified:true,totalSeats:3,driverAdults:1,otherAdults:0,vehicleId:'actual-car'};
+    denied(()=>h.departure({...roster,published:true,meetingOptions:[alt],transport:{...vehicle,totalSeats:2}}),'INVALID_REQUEST');
+    const id=h.departure({...roster,published:true,meetingOptions:[alt],transport:vehicle});
+    expect(departureCapacity(h.state,id)).toMatchObject({minimumFeasible:true,remainingTransportPlaces:0});
+    // A legacy record with drifted vehicle limits cannot be sold to a drop-off family.
+    h.state.departures[0]!.transport.totalSeats=2;
+    expect(departureCapacity(h.state,id)).toMatchObject({minimumFeasible:false,availablePayingChildren:0});
+    denied(()=>h.run(h.owner,{type:'offer.prepare',departureId:id,householdId:parent.parent.householdId,childIds:parent.children,meetingId:'pier',ownerNote:''}));
+  });
   it('only publishes aggregates for eligible, active Fishing families and never discloses a roster', () => {
     const h=new Harness(), a=h.family(), b=h.family(), inactive=h.family();
     const id=h.departure({published:true,meetingOptions:[alt]});
-    const save=(f:typeof a)=>h.run(f.parent,{type:'availability.save',childId:f.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:['boca']}],note:'private family note'});
-    save(a);save(a);save(b);save(inactive);
+    const save=(f:typeof a,area:string)=>h.run(f.parent,{type:'availability.save',childId:f.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:[area]}],note:'private family note'});
+    save(a,'boca');save(a,'Boca Raton');save(b,'בוקה רטון');save(inactive,'boca');
     const eligible=new Set([a,b].map(f=>f.parent.accountId+':'+f.parent.householdId));
     const summaries=()=>projectTripState(h.state,a.parent,h.now,eligible).groupSummaries!;
     expect(summaries()).toMatchObject([{departureId:id,interestedChildren:2,paidPlaces:0,placesNeeded:1,meetings:[{id:'boca'},alt]}]);
