@@ -42,13 +42,20 @@ describe('V6 standard catalogue and configured dates', () => {
     fx.run(owner, { type: 'prices.update', local: { firstMinor: 15000, siblingMinor: 10000 }, keys: { firstMinor: 31000, siblingMinor: 26000 } });
     expect(fx.state.offers.find(row => row.id === first.offerId)).toEqual(frozen);
   });
-  it('rejects third-child extrapolation, another household identity and obsolete new duration/price promises', () => {
+  it('rejects third-child extrapolation, another household identity and invalid price/time inputs', () => {
     const fx = scenario(3), dep = fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') }), before = structuredClone(fx.state);
     expect(() => fx.run(owner, { type: 'offer.prepare', departureId: dep.id, householdId: fx.parent.householdId, childIds: fx.state.households[0]!.children.map(child => child.id), ownerNote: '' })).toThrow();
     expect(fx.state).toEqual(before);
     expect(() => fx.run(owner, { type: 'offer.prepare', departureId: dep.id, householdId: fx.parent.householdId, childIds: [randomUUID()], ownerNote: '' })).toThrow();
     expect(() => fx.run(owner, { type: 'prices.update', local: { firstMinor: 10000, siblingMinor: 5000 }, keys: fx.state.prices.keys })).toThrow();
-    expect(() => fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-20', { fishingEndAt: '2026-12-20T17:00:00Z' }) })).toThrow();
+    expect(() => fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-20', { fishingEndAt: '2026-12-20T12:30:00Z' }) })).toThrow();
+  });
+  it('preserves approximate programme targets with a genuine5h55 fishing/8h05 actual itinerary', () => {
+    const fx = scenario(), departure = fullDay('2026-12-13', { fishingEndAt: '2026-12-13T18:55:00Z', returnAt: '2026-12-13T20:05:00Z' });
+    const saved = fx.run(owner, { type: 'departure.save', departure });
+    fx.run(owner, { type: 'offer.prepare', departureId: saved.id, householdId: fx.parent.householdId, childIds: [fx.state.households[0]!.children[0]!.id], ownerNote: '' });
+    expect(fx.state.offers[0]!.snapshot.catalogue).toMatchObject({ fishingMinutes: 360, overallMinutes: 480 });
+    expect(fx.state.offers[0]!.snapshot.fishingEndAt).toBe(departure.fishingEndAt); expect(fx.state.offers[0]!.snapshot.returnAt).toBe(departure.returnAt);
   });
   it('allows draft alternatives but rejects a second active Sunday across type/resource/time labels', () => {
     const fx = scenario(); fx.run(owner, { type: 'departure.save', departure: fullDay('2026-12-13') });
