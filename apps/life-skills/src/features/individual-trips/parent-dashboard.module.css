@@ -941,3 +941,6 @@
     padding-inline: 0;
   }
 }
+.tabPanel {
+  grid-template-columns: minmax(0, 1fr);
+}
