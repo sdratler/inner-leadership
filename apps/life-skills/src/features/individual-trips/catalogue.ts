@@ -53,3 +53,9 @@ export function tripSeasonLabel(season: TripSeason, locale: 'en' | 'he'): string
     summer: ['Summer weeks', 'שבועות קיץ'],
   }[season][locale === 'he' ? 1 : 0]!;
 }
+
+export function standardTripDescription(locale: 'en' | 'he'): string {
+  return locale === 'he'
+    ? 'כשש שעות דיג וכשמונה שעות מהאיסוף ועד החזרה. פיתיון, חכות לשימוש במהלך הטיול והסעה כלולים במחיר.'
+    : 'About six hours of fishing and eight hours from pickup to return. Bait, rods for use during the trip and transportation are included.';
+}

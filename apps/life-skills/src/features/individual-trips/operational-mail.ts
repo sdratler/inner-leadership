@@ -13,7 +13,7 @@ import { applyTripCommand, householdCreditMinor } from './engine.ts';
 import type { IndividualTripStore } from './store.ts';
 import { verifyInvoiceBinding, type VerifiedTripInvoice } from './invoice-provider.ts';
 import { bundleOffers } from './week-payment.ts';
-import { tripOfferLabel, tripSeasonLabel } from './catalogue.ts';
+import { standardTripDescription, tripOfferLabel, tripSeasonLabel } from './catalogue.ts';
 
 export const TRIP_OPERATIONAL_MAIL_VERSION = 'fishing-trip-operational-mail-v1';
 type Kind = 'request_saved' | 'request_withdrawn' | 'seasonal_saved' | 'seasonal_withdrawn' | 'offer' | 'payment' | 'confirmation' | 'cancellation' | 'credit';
@@ -69,6 +69,17 @@ function digest(offer: TripOffer, identity: IdentityConfig, state: TripState) {
 function displayTime(value: string, locale: Locale) {
   return new Intl.DateTimeFormat(locale === 'he' ? 'he-IL' : 'en-US', { timeZone: TRIP_TIME_ZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
+function familyMeetingLines(offer: TripOffer, locale: Locale): string[] {
+  const meeting = offer.snapshot.meeting;
+  if (!meeting) return [];
+  const t = (en: string, he: string) => locale === 'he' ? he : en;
+  const mode = meeting.mode === 'dropoff' ? t('Parent drop-off and pickup', 'הגעה ואיסוף עצמאיים') : t('Transport meeting', 'מפגש להסעה');
+  return [
+    mode + ' · ' + meeting.label,
+    t('Your meeting time', 'שעת המפגש שלכם') + ' · ' + displayTime(meeting.meetAt, locale),
+    t('Your collection time', 'שעת האיסוף שלכם') + ' · ' + displayTime(meeting.collectAt, locale),
+  ];
+}
 function amount(minor: number, locale: Locale) { return new Intl.NumberFormat(locale === 'he' ? 'he-IL' : 'en-US', { style: 'currency', currency: 'USD' }).format(minor / 100); }
 function content(kind: Kind, state: TripState, household: TripHousehold, offer: TripOffer | undefined, command: TripCommand | null,
   reply: TripReply, locale: Locale, runtime: QueueRuntime): { subject: string; text: string } {
@@ -103,22 +114,24 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
     lines.push('', tripOfferLabel(offer,locale),
       ...(offer.snapshot.venue ? [t('Fishing location', 'אתר הדיג') + ': ' + offer.snapshot.venue] : []),
       t('Pickup', 'איסוף') + ': ' + offer.snapshot.pickupHubLabel,
-      t('Departure', 'יציאה') + ': ' + displayTime(offer.snapshot.departureAt, locale),
-      t('Return', 'חזרה') + ': ' + displayTime(offer.snapshot.returnAt, locale),
+      ...familyMeetingLines(offer,locale),
+      t('Route departure', 'יציאת המסלול') + ': ' + displayTime(offer.snapshot.departureAt, locale),
+      t('Route return', 'חזרת המסלול') + ': ' + displayTime(offer.snapshot.returnAt, locale),
       t('Fishing', 'דיג') + ': ' + displayTime(offer.snapshot.fishingStartAt, locale) + ' — ' + displayTime(offer.snapshot.fishingEndAt, locale),
       t('Equipment', 'ציוד') + ': ' + offer.snapshot.equipment, t('Water', 'מים') + ': ' + offer.snapshot.water,
       t('Media group', 'קבוצת מדיה') + ': ' + (offer.snapshot.mediaGroup === 'yes' ? t('Uses media', 'משתמשים במדיה') : t('No video-capable devices, including filtered or offline. Non-video gaming requires instructor permission.', 'ללא מכשירים המאפשרים וידאו, גם מסוננים או ללא אינטרנט. משחקים ללא וידאו מחייבים אישור מדריך.')),
       ...offer.children.filter(child=>kind!=='confirmation'||child.status==='confirmed').map(child => `${child.childName}: ${amount(child.amountMinor, locale)}`));
-    if (offer.snapshot.catalogue?.id === 'standard-full-day-v1') lines.push(t('About six fishing hours / eight hours overall. Bait, rods for use and transportation included.', 'כשש שעות דיג וכשמונה שעות בסך הכול. כולל פיתיון, חכות לשימוש והסעה.'));
-    if (offer.weekBundleId) {
+    if (offer.snapshot.catalogue?.id === 'standard-full-day-v1') lines.push(standardTripDescription(locale));
+    if (offer.weekBundleId && kind !== 'confirmation') {
       const bundle=state.weekBundles!.find(row=>row.id===offer.weekBundleId)!;
       lines.push('',bundle.title,t('One week purchase; explicit per-day allocations, without an automatic sibling/weekly discount stack.', 'רכישה אחת לשבוע; הקצאה מפורשת לכל יום, ללא צבירה אוטומטית של הנחות אחים ושבוע.'));
       for(const component of bundleOffers(state,offer))lines.push(component.snapshot.date+' · '+(component.snapshot.venue ? component.snapshot.venue+' · ' : '')+component.snapshot.pickupHubLabel+' · '+displayTime(component.snapshot.departureAt,locale)+' — '+displayTime(component.snapshot.returnAt,locale),
+        ...familyMeetingLines(component,locale),
         ...component.children.map(child=>child.childName+': '+amount(child.amountMinor,locale)+(child.cancellationReceivedAt?' · '+t(child.cancellationFinalizedAt?'cancellation finalized':'finalization pending',child.cancellationFinalizedAt?'הביטול הושלם':'השלמת הביטול בהמתנה')+' · '+t('credit restored','זיכוי שהוחזר')+': '+amount(child.creditRestoredMinor,locale):'')));
       lines.push(bundle.terms.note);
     }
     if (kind === 'confirmation') {
-      const others = state.offers.filter(row => row.id !== offer.id && row.householdId === household.id && row.departureId === offer.departureId && row.status === 'confirmed');
+      const others = state.offers.filter(row => row.id !== offer.id && row.householdId === household.id && row.departureId === offer.departureId && row.children.some(child => child.status === 'confirmed'));
       for (const other of others) lines.push(...other.children.filter(child => child.status === 'confirmed').map(child => `${child.childName}: ${amount(child.amountMinor, locale)}`));
     }
     if (kind === 'offer') lines.push('', t('Accept the exact date, pickup hub, children and fares in your private dashboard. Acceptance alone is not payment. A successful delivery starts the normal 48-hour payment window.', 'קבלו בסביבה הפרטית את התאריך, נקודת האיסוף, הילדים והמחירים המדויקים. קבלת ההצעה אינה תשלום. מסירה מוצלחת מתחילה את חלון התשלום הרגיל של 48 שעות.'));
@@ -160,7 +173,7 @@ export async function queueTripOperationalMail(tx: SqlSession, runtime: QueueRun
   else if (household && offer && ['booking.cancel', 'booking.resolve_exception', 'offer.expire'].includes(type)) targets.push({ household, kind: 'cancellation', offer });
   else if (household && offer && type === 'invoice.reconcile_closed' && bundleOffers(state,offer).some(component=>component.children.some(child => child.cancellationFinalizedAt === new Date(operation.operationAt).toISOString()))) targets.push({ household, kind: 'cancellation', offer });
   else if (type === 'departure.confirm' && 'departureId' in command) {
-    for (const row of state.offers.filter(item => item.departureId === command.departureId && item.status === 'confirmed')) {
+    for (const row of state.offers.filter(item => item.departureId === command.departureId && item.children.some(child => child.status === 'confirmed'))) {
       const family = state.households.find(item => item.id === row.householdId);
       if (family && !targets.some(item => item.household.id === family.id)) targets.push({ household: family, kind: 'confirmation', offer: row });
     }

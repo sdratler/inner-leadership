@@ -43,6 +43,7 @@ function day(date: string, limit = 10): TripDepartureInput {
   return { catalogueId: 'standard-full-day-v1', kind: 'local', title: 'Synthetic configured day', configuredDate: date, season: 'summer', published: true,
     desiredChildLimit: limit, activityChildLimit: limit, sonAttending: true, otherNonpayingChildren: [], transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'fixture-van' },
     ownerResourceId: 'fixture-owner', minimumPaid: 1, operationalReady: true, pickupHub: { id: 'fixture-hub', label: 'Fixture hub', permissionConfirmed: true },
+    meetingOptions:[{id:'gate',label:'Day gate '+date,mode:'dropoff',meetAt:date+'T12:30:00Z',collectAt:date+'T19:30:00Z'}],
     departureAt: date + 'T12:00:00Z', returnAt: date + 'T20:00:00Z', fishingStartAt: date + 'T13:00:00Z', fishingEndAt: date + 'T19:00:00Z', mediaGroup: 'no', equipment: 'Bait and rod use', water: 'Water' };
 }
 async function configuredWeek(count: 4 | 5 = 4, limit = 10) {
@@ -97,6 +98,17 @@ it('serializes a real one-Sunday activation across separate types and nonoverlap
   const state = await trips.read(fx.owner.actor), loser = result.findIndex(row => row.status === 'rejected');
   await expect(trips.execute(fx.owner.actor, { ...operations[loser], operationId: randomUUID(), expectedRevision: state.revision })).rejects.toMatchObject({ code: 'CONFLICT' });
   expect((await trips.read(fx.owner.actor)).departures).toHaveLength(1);
+});
+
+it('includes each component’s frozen family meeting in the one weekly offer email',async()=>{
+  const parent=await family(),week=await configuredWeek();
+  const cmd={type:'week.offer.prepare',operationId:randomUUID(),expectedRevision:(await trips.read(fx.owner.actor)).revision,weekId:week.id,householdId:parent.householdId,childIds:parent.childIds,ownerNote:'',meetingIds:Object.fromEntries(week.ids.map(id=>[id,'gate']))};
+  await trips.execute(fx.owner.actor,cmd);
+  const {rows}=await fx.db.query<{id:string;payload_ciphertext:string}>('SELECT id,payload_ciphertext FROM ls_individual_trips.operational_mail WHERE operation_id=$1',[cmd.operationId]);
+  expect(rows).toHaveLength(1);
+  const text=JSON.parse(unseal(rows[0]!.payload_ciphertext,'trip-mail:'+fx.workspace+':'+rows[0]!.id,fx.config.keyring)).text;
+  for(const day of [14,15,16,17]) expect(text).toContain('Parent drop-off and pickup · Day gate 2027-06-'+day);
+  expect(text).toContain('8:30 AM'); expect(text).toContain('3:30 PM');
 });
 
 it('binds newly finalized non-anchor cancellation mail to that exact day after verified invoice closure', async () => {

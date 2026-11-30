@@ -55,15 +55,16 @@ function sundayDate() {
   const date = new Date(fx.clock.now().getTime() + 14 * 86400000); date.setUTCDate(date.getUTCDate() + (7 - date.getUTCDay()) % 7);
   return date.toISOString().slice(0, 10);
 }
-async function offer(count=1) {
+async function offer(count=1,alternateMeeting=false) {
   const saved = await request(), date = sundayDate();
-  const departure: TripDepartureInput = { kind: 'local', title: 'Synthetic Sunday outing', desiredChildLimit: 10, activityChildLimit: 10, sonAttending: true, otherNonpayingChildren: [],
+  const departure: TripDepartureInput = { kind: 'local', title: 'Synthetic Sunday outing', venue:'Synthetic fishing pier', desiredChildLimit: 10, activityChildLimit: 10, sonAttending: true, otherNonpayingChildren: [],
     transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'synthetic-vehicle' }, ownerResourceId: 'synthetic-owner', minimumPaid: 1, operationalReady: true,
     pickupHub: { id: 'synthetic-hub', label: 'Synthetic exact pickup hub', permissionConfirmed: true }, departureAt: date + 'T15:00:00Z', returnAt: date + 'T20:00:00Z', fishingStartAt: date + 'T16:00:00Z', fishingEndAt: date + 'T19:00:00Z', mediaGroup: 'no', equipment: 'Synthetic supplied rod', water: 'Synthetic included water' };
+  if(alternateMeeting) departure.meetingOptions=[{id:'family-stop',label:'Test pier entrance',mode:'dropoff',meetAt:date+'T15:30:00Z',collectAt:date+'T19:30:00Z'}];
   const plan = await execute(fx.owner.actor, { type: 'departure.save', departure });
   for(let i=1;i<count;i++)await execute(fx.parent.actor,{type:'child.save',child:{...inputChild,name:'Cancelled Sibling'}});
   const family=(await fx.trips.read(fx.owner.actor)).households[0]!;
-  return execute(fx.owner.actor, { type: 'offer.prepare', departureId: plan.reply.id!, householdId: saved.state.households[0]!.id, childIds: family.children.map(child => child.id), ownerNote: 'Private owner note never mailed', requestBindings: [] });
+  return execute(fx.owner.actor, { type: 'offer.prepare', departureId: plan.reply.id!, householdId: saved.state.households[0]!.id, childIds: family.children.map(child => child.id), ownerNote: 'Private owner note never mailed', requestBindings: [], ...(alternateMeeting?{meetingId:'family-stop'}:{}) });
 }
 beforeAll(async () => {
   vi.stubGlobal('fetch', network); fx = await tripDatabase();
@@ -102,6 +103,17 @@ async function cardSettlement() {
   const delivery = (grant = grants[0]!) => ({ store: bound, identity: fx.config, tripConfig: fx.tripConfig, clock: fx.clock, trips, settlementGrant: grant });
   return { selected, invoice, paid, grants, trips, delivery, actorCommitted };
 }
+
+it.each(['en','he'] as const)('freezes the actual family meeting and route times in the %s offer email', async locale => {
+  await fx.db.query('UPDATE ls_identity.accounts SET locale=$2 WHERE id=$1', [fx.parent.actor.id, locale]);
+  try {
+    const prepared=await offer(1,true), [job]=await jobs(prepared.command.operationId);
+    const message=payload(job!).text, snapshot=prepared.state.offers[0]!.snapshot, meeting=snapshot.meeting!;
+    const format=new Intl.DateTimeFormat(locale==='he'?'he-IL':'en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
+    expect(message).toContain((locale==='he'?'הגעה ואיסוף עצמאיים':'Parent drop-off and pickup')+' · Test pier entrance');
+    for(const time of [snapshot.departureAt, snapshot.returnAt, meeting.meetAt, meeting.collectAt]) expect(message).toContain(format.format(new Date(time)));
+  } finally { await fx.db.query("UPDATE ls_identity.accounts SET locale='en' WHERE id=$1", [fx.parent.actor.id]); }
+});
 
 describe('request-bound verified card settlement mail', () => {
   it('signed webhook queues one actual payment, never unpaid/replayed updates, without an owner session or historical drain', async () => {
@@ -363,6 +375,16 @@ describe('exact-operation delivery admission and evidence', () => {
 });
 
 describe('actual offer delivery and payment truth', () => {
+  it('notifies only the paid child when a sibling has an unpaid balance on the same departure',async()=>{
+    const saved=await offer(2),current=saved.state.offers[0]!;
+    await deliverTripOperationalMail(runtime(fx.owner.actor),saved.command.operationId,mailEnv(),admission(),transport(async()=>({providerId:'synthetic-mixed'})));
+    await execute(fx.parent.actor,{type:'offer.accept',offerId:current.id,quoteId:current.quoteId,acceptedDate:current.snapshot.date,pickupHubId:current.snapshot.pickupHubId});
+    const paid=await execute(fx.owner.actor,{type:'cash.record_received',offerId:current.id,receiptReference:'synthetic-one-child',amountMinor:15000});
+    expect(paid.state.offers[0]!.status).toBe('partially_paid');
+    const confirmed=await execute(fx.owner.actor,{type:'departure.confirm',departureId:current.departureId}),notices=await jobs(confirmed.command.operationId);
+    expect(notices).toHaveLength(1); const text=payload(notices[0]!).text;
+    expect(text).toContain('Synthetic Child: $150.00');expect(text).not.toContain('Cancelled Sibling');
+  });
   it('excludes a cancelled sibling from the actual departure confirmation',async()=>{
     const saved=await offer(2),current=saved.state.offers[0]!;
     await deliverTripOperationalMail(runtime(fx.owner.actor),saved.command.operationId,mailEnv(),admission(),transport(async()=>({providerId:'synthetic-offer'})));
