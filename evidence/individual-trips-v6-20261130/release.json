@@ -1,0 +1,124 @@
+{
+  "task": "HANDOVER-01 / V6-PRODUCTION-RELEASE-01",
+  "commit": "7e7ecced9f5345a3ab493f8ef96679e2581662c0",
+  "branch": "codex/fishing-v6-source-20261130",
+  "pr": "https://github.com/sdratler/inner-leadership/pull/257",
+  "independentReview": "https://github.com/sdratler/inner-leadership/pull/257#issuecomment-7270721346",
+  "applicationCI": "https://github.com/sdratler/inner-leadership/actions/runs/46366560911",
+  "controlIntegrity": "https://github.com/sdratler/inner-leadership/actions/runs/46366559089",
+  "sourceReadback": {
+    "continuation": "AHj4eMQPD0ODQUBrLWeukovffGALR755hXjRhJEuVtHdt1tsCy_xjTqovYQcpPwrIQi_K6wJLT6s2vOKjDTn9Ngy1ktx-fPXe2Q5hHwhGvA",
+    "delivery": "AHj4eMR-rUNLd2zRgTtpi-bLN14ae4qJAlkDxxaix5I3Zo2xVQvdq4f066CCOt-YUhHhBswTqvrln2jEfizX_QCN5nKWoulDrlEB9KPC4w8"
+  },
+  "railway": {
+    "id": "f7550be0-ddf1-41e8-8435-03406b0f1660",
+    "status": "SUCCESS",
+    "sha": "7e7ecced9f5345a3ab493f8ef96679e2581662c0",
+    "createdAt": "2026-11-30T07:04:22.191Z",
+    "updatedAt": "2026-11-30T07:06:12.247Z"
+  },
+  "schema": {
+    "migration": "0155_ls_fishing_recognition.sql",
+    "applied": 1,
+    "readbackApplied": 0,
+    "catalogSha256": "27bcb78d3c097aa912161cfe9cab0dfee8968fbdac959fdd27c78dc7663d6663",
+    "rehearsedRestoreAndRollback": true
+  },
+  "tested": {
+    "unitTestsPassed": 5008,
+    "independentFocusedTestsPassed": 155,
+    "widths": [
+      320,
+      375,
+      390,
+      430,
+      1366,
+      1440
+    ],
+    "locales": [
+      "en",
+      "he"
+    ],
+    "doubledTextWidths": [
+      320,
+      390
+    ],
+    "ownerExistingDraftEditAndRefresh": true
+  },
+  "livePublic": {
+    "journeyChecks": 54,
+    "reservationButtonsClicked": 20,
+    "publicPages": 6,
+    "matchingPierHeroRegions": 8,
+    "galleryViews": 8,
+    "galleryDates": [
+      "2026-11-29",
+      "2026-11-27",
+      "2026-11-22",
+      "2026-11-22"
+    ],
+    "canalVideoPlayed": true,
+    "bothQrDownloadsAndFlyerDecodeTo": "https://bneineviimacademy.org/fish"
+  },
+  "liveParent": {
+    "directBookmarkReturnedToFishing": true,
+    "fourTabs": true,
+    "privateRecognitionRead": true,
+    "at": "2026-11-30T07:10:40.779Z",
+    "freshPilotLogin": true,
+    "matchingRequest": true,
+    "requestDate": "2026-12-13",
+    "requestStatus": "interested",
+    "pendingFormsRead": 200,
+    "offers": 0,
+    "departureCreated": false,
+    "mailRequested": false
+  },
+  "liveOwner": {
+    "date": "2026-12-13",
+    "matchingControlledFamilyAndChild": true,
+    "freeInterest": true,
+    "seasonalAndRecognitionControlsAvailable": true
+  },
+  "recognition": {
+    "time": "2026-11-30T07:07:22.398Z",
+    "anonymousPublic": 200,
+    "publicHighlights": 0,
+    "anonymousPrivate": 401,
+    "privateCacheControls": true
+  },
+  "billing": {
+    "liveCapabilities": {
+      "registration": true,
+      "transactional": true,
+      "card": true,
+      "webhook": true,
+      "invoice": "configured"
+    },
+    "anonymousPaymentStatus": 401,
+    "signedNoEffect": 204,
+    "unsigned": 403,
+    "realTransactionCreated": false,
+    "sandboxInvoiceMinor": 73200,
+    "sandboxResult": {
+      "children": 2,
+      "days": 4,
+      "providerLines": 8,
+      "receiptCount": 1,
+      "nativeAllocations": 8,
+      "componentCreditMinor": 11300,
+      "replayRevisionUnchanged": true,
+      "parentAndOwnerAgree": true
+    },
+    "sandboxNotification": "Locally signed with a fresh provider lookup following merchant sandbox settlement."
+  },
+  "remainingChecks": [
+    "Physical handset Safari, native WhatsApp preview cache and camera scan.",
+    "Owner-selected personal-inbox recovery message.",
+    "First genuine live family invoice delivery and settlement."
+  ],
+  "operatingLimits": [
+    "The owner configures a real departure, vehicle, venue, capacity and applicable prices before sending an offer.",
+    "The current recognition list supports up to 500 workspace records."
+  ]
+}
