@@ -39,16 +39,16 @@ async function family(actor = fx.parent.actor, count = 2) {
   for (let index = 0; index < count; index++) ids.push((await command(actor, { type: 'child.save', child: { name: 'Synthetic week child ' + index, age: 9 + index, mediaUse: false, ownsRod: false, fishingExperience: '' } })).id!);
   return { householdId: created.householdId!, childIds: ids, actor };
 }
-function day(date: string, limit = 10): TripDepartureInput {
+function day(date: string, limit = 10, alternateMeeting = false): TripDepartureInput {
   return { catalogueId: 'standard-full-day-v1', kind: 'local', title: 'Synthetic configured day', venue:'Fixture fishing venue', configuredDate: date, season: 'summer', published: true,
     desiredChildLimit: limit, activityChildLimit: limit, sonAttending: true, otherNonpayingChildren: [], transport: { verified: true, totalSeats: 12, driverAdults: 1, otherAdults: 0, vehicleId: 'fixture-van' },
     ownerResourceId: 'fixture-owner', minimumPaid: 1, operationalReady: true, pickupHub: { id: 'fixture-hub', label: 'Fixture hub', permissionConfirmed: true },
-    meetingOptions:[{id:'gate',label:'Day gate '+date,mode:'dropoff',meetAt:date+'T12:30:00Z',collectAt:date+'T19:30:00Z'}],
+    ...(alternateMeeting ? {meetingOptions:[{id:'gate',label:'Day gate '+date,mode:'dropoff' as const,meetAt:date+'T12:30:00Z',collectAt:date+'T19:30:00Z'}]} : {}),
     departureAt: date + 'T12:00:00Z', returnAt: date + 'T20:00:00Z', fishingStartAt: date + 'T13:00:00Z', fishingEndAt: date + 'T19:00:00Z', mediaGroup: 'no', equipment: 'Bait and rod use', water: 'Water' };
 }
-async function configuredWeek(count: 4 | 5 = 4, limit = 10) {
+async function configuredWeek(count: 4 | 5 = 4, limit = 10, alternateMeeting = false) {
   const ids: string[] = [];
-  for (let index = 0; index < count; index++) ids.push((await command(fx.owner.actor, { type: 'departure.save', departure: day('2027-06-' + (14 + index), limit) })).id!);
+  for (let index = 0; index < count; index++) ids.push((await command(fx.owner.actor, { type: 'departure.save', departure: day('2027-06-' + (14 + index), limit, alternateMeeting) })).id!);
   const prices = ids.map((departureId, index) => ({ departureId, firstMinor: 10000 + index * 100, secondMinor: 6000 + index * 100 }));
   const week = await command(fx.owner.actor, { type: 'week.save', week: { title: 'Synthetic actual4/5-day configuration', startDate: '2027-06-14', componentCount: count, departureIds: ids, published: true, prices,
     terms: { cancellationBasis: 'actual_component_paid_value', creditTermsAcknowledged: true, note: 'Explicit owner-entered per-day allocation; existing24h credit terms' } } });
@@ -101,7 +101,7 @@ it('serializes a real one-Sunday activation across separate types and nonoverlap
 });
 
 it('includes each component’s frozen family meeting in the one weekly offer email',async()=>{
-  const parent=await family(),week=await configuredWeek();
+  const parent=await family(),week=await configuredWeek(4,10,true);
   const cmd={type:'week.offer.prepare',operationId:randomUUID(),expectedRevision:(await trips.read(fx.owner.actor)).revision,weekId:week.id,householdId:parent.householdId,childIds:parent.childIds,ownerNote:'',meetingIds:Object.fromEntries(week.ids.map(id=>[id,'gate']))};
   await trips.execute(fx.owner.actor,cmd);
   const {rows}=await fx.db.query<{id:string;payload_ciphertext:string}>('SELECT id,payload_ciphertext FROM ls_individual_trips.operational_mail WHERE operation_id=$1',[cmd.operationId]);

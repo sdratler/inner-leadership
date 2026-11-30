@@ -135,7 +135,10 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
     }
     if (kind === 'confirmation') {
       const others = state.offers.filter(row => row.id !== offer.id && row.householdId === household.id && row.departureId === offer.departureId && row.children.some(child => child.status === 'confirmed'));
-      for (const other of others) lines.push(...other.children.filter(child => child.status === 'confirmed').map(child => `${child.childName}: ${amount(child.amountMinor, locale)}`));
+      for (const other of others) {
+        lines.push('', t('Pickup', 'איסוף') + ': ' + other.snapshot.pickupHubLabel, ...familyMeetingLines(other,locale),
+          ...other.children.filter(child => child.status === 'confirmed').map(child => `${child.childName}: ${amount(child.amountMinor, locale)}`));
+      }
     }
     if (kind === 'offer') lines.push('', t('Accept the exact date, pickup hub, children and fares in your private dashboard. Acceptance alone is not payment. A successful delivery starts the normal 48-hour payment window.', 'קבלו בסביבה הפרטית את התאריך, נקודת האיסוף, הילדים והמחירים המדויקים. קבלת ההצעה אינה תשלום. מסירה מוצלחת מתחילה את חלון התשלום הרגיל של 48 שעות.'));
     if (kind === 'payment') {
