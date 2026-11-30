@@ -3,6 +3,7 @@ import { notFound,redirect } from 'next/navigation';
 import { isLocale } from '../../../../lib/locale.ts';
 import { SESSION_COOKIE } from '../../../../lib/security/session.ts';
 import { individualTripsRuntime } from '../../../../features/individual-trips/runtime.ts';
+import { IndividualTripsOwnerCatalogue } from '../../../../features/individual-trips/owner-catalogue.tsx';
 import { TripRecognitionPanel } from '../../../../features/fishing-recognition/panel.tsx';
 import { IndividualTripsWorkspace } from '../../../../features/individual-trips/workspace.tsx';
 export const dynamic='force-dynamic';
@@ -16,5 +17,5 @@ export default async function Page({params}:{params:Promise<{locale:string}>}){
  if(!actor)redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/trips/owner`)}`);
  if(actor.id!==runtime.config.ownerAccountId||actor.role!=='practitioner')notFound();
  try{await runtime.trips.read(actor);}catch{notFound();}
- return <IndividualTripsWorkspace locale={locale} mode="owner" recognition={<TripRecognitionPanel locale={locale} mode="owner"/>}/>;
+ return <IndividualTripsWorkspace locale={locale} mode="owner" seasonalOwnerPanel={<IndividualTripsOwnerCatalogue locale={locale}/>} recognition={<TripRecognitionPanel locale={locale} mode="owner"/>}/>;
 }
