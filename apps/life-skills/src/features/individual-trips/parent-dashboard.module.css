@@ -13,3 +13,7 @@
 
 .monthHead>.monthChoose{width:auto;flex:1 1 auto;border:0;border-radius:6px;font-size:1.1rem;font-weight:700;line-height:1.45;padding:6px;min-width:0;height:auto;overflow-wrap:normal}.monthChoose span{font-size:.8rem}.meetingForm input[type=number]{min-width:0;width:100%;padding:10px 12px;min-height:44px;border:1px solid var(--line);border-radius:7px;color:var(--navy);background:white;font:inherit}
 @container(max-width:20rem){.monthHead>.monthChoose{order:-1;flex:1 0 100%;font-size:1rem}}
+.weekCard,.weekInterest{display:grid;gap:16px;padding-top:22px;border-top:1px solid var(--line);min-width:0}.weekCard>p,.weekInterest>p{font-size:.9rem}.weekDays{border:1px solid var(--line);border-radius:8px;padding:12px}.weekDays summary{min-height:44px;cursor:pointer;font-weight:600;font-size:.85rem}.weekDays>div{padding-block:12px;border-top:1px solid var(--line);font-size:.85rem}.weekDays p{margin-top:5px!important}.meetingForm textarea{width:100%;min-width:0;min-height:90px;padding:10px 12px;font:inherit;border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink)}
+
+.dashboard :is(button,input,select,textarea,summary,a){scroll-margin-block:110px}
+@media(max-width:700px){.dashboard{padding-bottom:0}}
