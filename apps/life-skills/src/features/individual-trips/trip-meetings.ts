@@ -1,3 +1,4 @@
+import { TRIP_HUB_PREFERENCES } from './config.ts';
 import { AppError } from '../../lib/errors.ts';
 import { isCurrentTripChildEligible, type TripAvailability, type TripDeparture, type TripGroupSummary, type TripHousehold, type TripMeeting, type TripOption, type TripState } from './contract.ts';
 
@@ -36,12 +37,17 @@ export function transportAndActivityCapacity(state: TripState, item: TripDepartu
   return { transportChildCapacity, maximumChildren, maximumPayingChildren, occupiedPayingChildren, availablePayingChildren, remainingActivityPlaces, remainingTransportPlaces };
 }
 
+function pickupAreaKey(value:string):string {
+  const normalized=value.trim().normalize('NFKC').toLowerCase();
+  const hub=TRIP_HUB_PREFERENCES.find(row=>row.id===normalized || row.label.toLowerCase()===normalized || row.heLabel===normalized);
+  return hub?.id ?? normalized;
+}
+
 function matchesPickup(option: TripOption, item: TripDeparture): boolean {
   if (option.meetingChoices?.some(choice => choice.departureId === item.id && departureMeetings(item).some(m => m.id === choice.meetingId))) return true;
-  const looseAreas = option.pickupAreas.map(a => a.trim().toLowerCase());
-  if (option.meetingChoices?.length && !looseAreas.length) return false;
-  if (!looseAreas.length) return true;
-  return departureMeetings(item).some(point => looseAreas.includes(point.id.toLowerCase()) || looseAreas.includes(point.label.toLowerCase()));
+  const looseAreas = option.pickupAreas.map(pickupAreaKey);
+  if (!looseAreas.length) return !option.onlySelectedMeetings;
+  return departureMeetings(item).some(point => looseAreas.includes(pickupAreaKey(point.id)) || looseAreas.includes(pickupAreaKey(point.label)));
 }
 
 /** The caller supplies only active verified Fishing households when counting interest. Held seats always consume actual inventory. */
@@ -82,5 +88,8 @@ export function chooseDepartureMeeting(state: TripState, family: TripHousehold, 
   if (choices.length > 8) throw new AppError('INVALID_REQUEST');
   request.history.push({selection:request.selection,options:structuredClone(request.options),note:request.note,status:request.status,replacedAt:now});
   option.meetingChoices = choices;
-  if (mode === 'replace') option.pickupAreas = [];
+  if (mode === 'replace') {
+    option.pickupAreas = [];
+    option.onlySelectedMeetings = true;
+  }
 }

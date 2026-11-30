@@ -328,7 +328,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const options = command.options.map(option => {
       const previous = existing?.options.find(row => row.date===option.date && row.kind===option.kind);
       const sameAreas = previous && previous.pickupAreas.length===option.pickupAreas.length && previous.pickupAreas.every(area => option.pickupAreas.includes(area));
-      return sameAreas && previous.meetingChoices ? {...option,meetingChoices:structuredClone(previous.meetingChoices)} : option;
+      return sameAreas && previous.meetingChoices ? {...option,meetingChoices:structuredClone(previous.meetingChoices),...(previous.onlySelectedMeetings ? {onlySelectedMeetings:true} : {})} : option;
     });
     const value = { id: existing?.id ?? nextId(), childId: command.childId, selection: command.selection, options, note: command.note, status: 'interested' as const, createdAt: existing?.createdAt ?? now, history };
     if (existing) Object.assign(existing, value); else family.availability.push(value);

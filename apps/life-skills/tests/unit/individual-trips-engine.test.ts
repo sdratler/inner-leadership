@@ -39,8 +39,8 @@ describe('published group progress and voluntary meeting changes', () => {
   it('only publishes aggregates for eligible, active Fishing families and never discloses a roster', () => {
     const h=new Harness(), a=h.family(), b=h.family(), inactive=h.family();
     const id=h.departure({published:true,meetingOptions:[alt]});
-    const save=(f:typeof a)=>h.run(f.parent,{type:'availability.save',childId:f.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:['boca']}],note:'private family note'});
-    save(a);save(a);save(b);save(inactive);
+    const save=(f:typeof a,area:string)=>h.run(f.parent,{type:'availability.save',childId:f.children[0],selection:'any',options:[{date,kind:'local',pickupAreas:[area]}],note:'private family note'});
+    save(a,'boca');save(a,'Boca Raton');save(b,'בוקה רטון');save(inactive,'boca');
     const eligible=new Set([a,b].map(f=>f.parent.accountId+':'+f.parent.householdId));
     const summaries=()=>projectTripState(h.state,a.parent,h.now,eligible).groupSummaries!;
     expect(summaries()).toMatchObject([{departureId:id,interestedChildren:2,paidPlaces:0,placesNeeded:1,meetings:[{id:'boca'},alt]}]);
