@@ -125,7 +125,10 @@ function content(kind: Kind, state: TripState, household: TripHousehold, offer: 
     if (offer.weekBundleId && kind !== 'confirmation') {
       const bundle=state.weekBundles!.find(row=>row.id===offer.weekBundleId)!;
       lines.push('',bundle.title,t('One week purchase; explicit per-day allocations, without an automatic sibling/weekly discount stack.', 'רכישה אחת לשבוע; הקצאה מפורשת לכל יום, ללא צבירה אוטומטית של הנחות אחים ושבוע.'));
-      for(const component of bundleOffers(state,offer))lines.push(component.snapshot.date+' · '+(component.snapshot.venue ? component.snapshot.venue+' · ' : '')+component.snapshot.pickupHubLabel+' · '+displayTime(component.snapshot.departureAt,locale)+' — '+displayTime(component.snapshot.returnAt,locale),
+      for(const component of bundleOffers(state,offer))lines.push(component.snapshot.date+' · '+tripOfferLabel(component,locale)+(component.snapshot.venue?' · '+component.snapshot.venue:''),
+        t('Route departure and return','יציאת המסלול וחזרתו')+': '+component.snapshot.pickupHubLabel+' · '+displayTime(component.snapshot.departureAt,locale)+' — '+displayTime(component.snapshot.returnAt,locale),
+        t('Fishing','דיג')+': '+displayTime(component.snapshot.fishingStartAt,locale)+' — '+displayTime(component.snapshot.fishingEndAt,locale),
+        t('Equipment','ציוד')+': '+component.snapshot.equipment+' · '+t('Water','מים')+': '+component.snapshot.water,
         ...familyMeetingLines(component,locale),
         ...component.children.map(child=>child.childName+': '+amount(child.amountMinor,locale)+(child.cancellationReceivedAt?' · '+t(child.cancellationFinalizedAt?'cancellation finalized':'finalization pending',child.cancellationFinalizedAt?'הביטול הושלם':'השלמת הביטול בהמתנה')+' · '+t('credit restored','זיכוי שהוחזר')+': '+amount(child.creditRestoredMinor,locale):'')));
       lines.push(bundle.terms.note);

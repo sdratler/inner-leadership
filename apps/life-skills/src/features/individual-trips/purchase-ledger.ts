@@ -4,16 +4,18 @@ import { blindEmail } from '../identity/crypto.ts';
 import type { TripCommandContext, TripOffer, TripState } from './contract.ts';
 import { dueMinor, settleCardPayments, departureCapacity } from './engine.ts';
 import { paymentAnchor, paymentOffers } from './week-payment.ts';
-import { tripOfferLabel } from './catalogue.ts';
+import { tripOfferLabel, hasTripVenue, TRIP_CATALOGUE_VERSION } from './catalogue.ts';
 import { verifyInvoiceBinding, type VerifiedTripInvoice } from './invoice-provider.ts';
 import type { TripInvoiceOrder } from './invoice-issuer.ts';
 
 export function cardOrderPayable(offer: TripOffer, now: Date, state?: TripState): boolean {
+  if (offer.snapshot.catalogue?.version === TRIP_CATALOGUE_VERSION && (!hasTripVenue(offer.snapshot) ||
+    state && !state.departures.some(departure => departure.id === offer.departureId && hasTripVenue(departure)))) return false;
   if (offer.weekBundleId) {
     if (!state || paymentAnchor(state, offer).id !== offer.id) return false;
     if (!paymentOffers(state, offer).every(component => {
       const departure = state.departures.find(row => row.id === component.departureId);
-      if (!departure || !['draft', 'confirmed'].includes(departure.status) || Date.parse(departure.departureAt) <= now.getTime() || !departure.operationalReady || !departure.transport.verified || !departure.pickupHub.permissionConfirmed) return false;
+      if (!departure || !hasTripVenue(departure) || !hasTripVenue(component.snapshot) || !['draft', 'confirmed'].includes(departure.status) || Date.parse(departure.departureAt) <= now.getTime() || !departure.operationalReady || !departure.transport.verified || !departure.pickupHub.permissionConfirmed) return false;
       const capacity = departureCapacity(state, departure);
       return component.acceptedAt && component.deliveryState === 'sent' && !component.expirationRequestedAt && !component.paymentUnknown &&
         !component.children.some(child => child.status === 'cancelled' || child.cancellationReceivedAt || child.status === 'reconciliation_required') &&

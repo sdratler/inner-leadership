@@ -3,6 +3,7 @@ import { isCurrentTripChildEligible, type TripHousehold, type TripKind, type Tri
 import type { TripWeekTerms } from './week-contract.ts';
 import { weekComponents, isTripWeekPriced, tripCalendarDate } from './week-engine.ts';
 import { departureCapacity } from './engine.ts';
+import { hasTripVenue } from './catalogue.ts';
 
 export interface PublishedTripWeek {
   id: string;
@@ -60,6 +61,7 @@ export function publishedTripWeeks(state: TripState, now: Date, family?: TripHou
         const price = week.prices?.find((row) => row.departureId === departure.id),
           capacity = departureCapacity(state, departure);
         const ready =
+          hasTripVenue(departure) &&
           departure.operationalReady &&
           departure.pickupHub.permissionConfirmed &&
           departure.transport.verified &&

@@ -312,6 +312,7 @@ function DepartureFields({
   onError: (value: unknown) => void;
 }) {
   const [meetingIds, setMeetingIds] = useState(selected?.meetingOptions?.map((row) => row.id) ?? []);
+  const [ready, setReady] = useState(selected?.operationalReady ?? false);
   const held = Boolean(
     selected &&
       state.offers.some(
@@ -336,7 +337,7 @@ function DepartureFields({
         title: get(form, 'title'),
         ...(season ? { season, configuredDate: tripLocalFields(departureAt).date } : {}),
         published: yes(form, 'published'),
-        venue: get(form, 'venue'),
+        ...(get(form, 'venue') ? { venue: get(form, 'venue') } : {}),
         departureAt,
         returnAt: instant(get(form, 'returnAt')),
         fishingStartAt: instant(get(form, 'fishingStartAt')),
@@ -432,15 +433,11 @@ function DepartureFields({
       <Field
         label={t('Actual fishing venue', 'מקום הדיג בפועל')}
         hint={t(
-          'Enter the destination separately from pickup. Leave blank until it is known.',
-          'יש להזין את היעד בנפרד מנקודת האיסוף. השאירו ריק עד שיהיה ידוע.',
+          'Enter the destination separately from pickup. It is required for ready, bookable current trips; an unfinished draft can leave it blank.',
+          'יש להזין את היעד בנפרד מנקודת האיסוף. נדרש מקום לטיול עדכני שמוכן להזמנה; בטיוטה לא גמורה אפשר להשאיר ריק.',
         )}
       >
-        <input
-          name="venue"
-          maxLength={160}
-          defaultValue={(selected as (TripDeparture & { venue?: string }) | undefined)?.venue}
-        />
+        <input name="venue" required={ready} maxLength={160} defaultValue={selected?.venue} />
       </Field>
       <Field label={t('Primary pickup point', 'נקודת האיסוף הראשית')}>
         <input name="hubLabel" required maxLength={160} defaultValue={selected?.pickupHub.label} />
@@ -603,9 +600,10 @@ function DepartureFields({
           <textarea name="water" maxLength={1000} defaultValue={selected?.water} />
         </Field>
       </div>
-      <Check name="ready" checked={selected?.operationalReady}>
-        {t('Actual operational arrangements are ready', 'הסידורים התפעוליים בפועל מוכנים')}
-      </Check>
+      <label className={shared.check}>
+        <input type="checkbox" name="ready" checked={ready} onChange={(event) => setReady(event.target.checked)} />
+        <span>{t('Actual operational arrangements are ready', 'הסידורים התפעוליים בפועל מוכנים')}</span>
+      </label>
       <Check name="published" checked={selected?.published}>
         {t('Publish this actual option for eligible families', 'פרסום האפשרות הממשית למשפחות המתאימות')}
       </Check>

@@ -1,7 +1,7 @@
 import { AppError } from '../../lib/errors.ts';
 import { TRIP_TIME_ZONE, TRIP_VERSION, tripCommandSchema, parentTripCommandTypes, ownerTripCommandTypes, internalTripCommandTypes, isCurrentTripChildEligible, normalizeTripPhone, currentTripWhatsAppConsent, TRIP_WHATSAPP_CONSENT_VERSION } from './contract.ts';
 import type { TripActor, TripAllocation, TripCommand, TripCommandContext, TripDeparture, TripHousehold, TripOffer, TripQuoteChild, TripReply, TripState } from './contract.ts';
-import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_CATALOGUE_VERSION, isTripDeparturePublished } from './catalogue.ts';
+import { STANDARD_CATALOGUE_ID, STANDARD_TRIP_PRICES, STANDARD_TRIP_TERMS, TRIP_CATALOGUE_VERSION, isTripDeparturePublished, hasTripVenue } from './catalogue.ts';
 import { TRIP_WEEK_VERSION, type TripWeek, type TripWeekBundle } from './week-contract.ts';
 import { publishedTripWeeks } from './week-catalogue.ts';
 import { weekComponents } from './week-engine.ts';
@@ -59,7 +59,7 @@ function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date
 
 function groupSummary(state: TripState, item: TripDeparture, eligibleParents: ReadonlySet<string>): TripGroupSummary {
   const c = departureCapacity(state,item), date = nyDate(item.departureAt);
-  const capacityVerified = item.operationalReady && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible;
+  const capacityVerified = item.operationalReady && hasTripVenue(item) && item.transport.verified && item.pickupHub.permissionConfirmed && c.minimumFeasible;
   const progress = capacityVerified ? {capacityVerified:true as const,paidPlaces:c.paidChildren,minimumPaid:item.minimumPaid,placesNeeded:Math.max(0,item.minimumPaid-c.paidChildren),
     remainingActivityPlaces:c.remainingActivityPlaces,remainingTransportPlaces:c.remainingTransportPlaces,remainingPlaces:c.availablePayingChildren}
     : {capacityVerified:false as const,paidPlaces:null,minimumPaid:null,placesNeeded:null,remainingActivityPlaces:null,remainingTransportPlaces:null,remainingPlaces:null};
@@ -156,11 +156,18 @@ function checkDeparture(state: TripState, item: TripDeparture, oldId?: string): 
     ensure(!nonpayingIds(item).some(id => nonpayingIds(other).includes(id)));
   }
 }
-function offerable(state: TripState, item: TripDeparture, now: Date): void {
+function departureReady(state: TripState, item: TripDeparture, now: Date): void {
   ensure(item.status === 'draft' || item.status === 'confirmed');
   ensure(ms(item.departureAt) > now.getTime() && item.operationalReady && item.pickupHub.permissionConfirmed && item.transport.verified && item.transport.driverAdults >= 1);
   ensure(departureCapacity(state, item).minimumFeasible);
-  assertCatalogueTiming(item); assertSundaySchedule(state, item);
+  const times = [item.departureAt, item.fishingStartAt, item.fishingEndAt, item.returnAt].map(ms);
+  ensure(times.every(Number.isFinite) && times[0]! <= times[1]! && times[1]! < times[2]! && times[2]! <= times[3]!, 'INVALID_REQUEST');
+  validateDepartureMeetings(item); assertSundaySchedule(state, item);
+}
+function offerable(state: TripState, item: TripDeparture, now: Date): void {
+  departureReady(state, item, now);
+  ensure(hasTripVenue(item), 'INVALID_REQUEST');
+  assertCatalogueTiming(item);
 }
 function blockedPaymentRoute(state: TripState, offer: TripOffer): boolean { const anchor = paymentAnchor(state, offer); return anchor.paymentUnknown || Boolean(anchor.cardOrder && !anchor.invoice) || anchor.invoice !== null && (!['paid', 'void'].includes(anchor.invoice.status) || !anchor.invoice.allPaymentsReconciled); }
 function unappliedPayment(state: TripState, offer: TripOffer): boolean { return state.receipts.some(row => row.offerId === paymentAnchor(state, offer).id && row.unappliedMinor > 0); }
@@ -370,7 +377,7 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     const value: TripDeparture = { ...command.departure, catalogueId: command.departure.catalogueId ?? (command.departure.kind === 'local' ? STANDARD_CATALOGUE_ID : 'keys-v1'), published: command.departure.published ?? false,
       id: old?.id ?? nextId(), timeZone: TRIP_TIME_ZONE, status: 'draft', revision: (old?.revision ?? 0) + 1, attendance: old?.attendance ?? [] };
     checkDeparture(state, value, old?.id);
-    if (old) Object.assign(old, value); else state.departures.push(value); reply.id = value.id;
+    if (old) state.departures.splice(state.departures.indexOf(old), 1, value); else state.departures.push(value); reply.id = value.id;
   } else if (command.type === 'departure.publish') {
     const item = departure(state, command.departureId); ensure(item.status === 'draft' || item.status === 'confirmed');
     if (command.published) { assertCatalogueTiming(item); ensure(item.configuredDate === nyDate(item.departureAt) || sunday(nyDate(item.departureAt)), 'INVALID_REQUEST'); }
@@ -440,7 +447,10 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
     }
     Object.assign(state, working); reply = { bundleId: bundle.id, offerId: bundle.paymentOfferId, offerIds: bundle.componentOfferIds, status: state.offers.find(row => row.id === bundle.paymentOfferId)!.status };
   } else if (command.type === 'departure.confirm') {
-    const item = departure(state, command.departureId); offerable(state, item, context.now); const capacity = departureCapacity(state, item);
+    // Confirmation fulfills the accepted historical quote. Only prospective
+    // quote creation requires the current catalogue version.
+    const item = departure(state, command.departureId); departureReady(state, item, context.now); const capacity = departureCapacity(state, item);
+    if (item.catalogueId || state.offers.some(offer => offer.departureId === item.id && offer.snapshot.catalogue?.version === TRIP_CATALOGUE_VERSION)) ensure(hasTripVenue(item), 'INVALID_REQUEST');
     ensure(capacity.paidChildren >= item.minimumPaid && capacity.occupiedPayingChildren <= capacity.maximumPayingChildren); item.status = 'confirmed'; item.revision++; reply.id = item.id;
   } else if (command.type === 'departure.attendance') {
     const item = departure(state, command.departureId);
