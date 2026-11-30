@@ -13,6 +13,10 @@
 /* Full-width sticky layer; only its inner content is bounded. */
 .header{position:sticky;inset-block-start:0;z-index:10;background:#fff;border-block-end:1px solid var(--line)}
 .headerInner{position:relative;display:flex;align-items:center;gap:20px;max-inline-size:var(--content);padding:8px 24px;margin-inline:auto;min-block-size:80px}
+.currentHeader{flex-wrap:wrap}
+.parentLogin{display:inline-flex;align-items:center;justify-content:center;flex:none;min-block-size:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:#092668;background:#fff;font-size:.875rem;font-weight:700;line-height:1.4;text-align:center;text-decoration:none;white-space:nowrap}
+.parentLogin:hover{background:#edf3f7}
+.parentLogin:focus-visible{outline:3px solid #146788;outline-offset:3px}
 .logo{display:flex;flex:none}.logo img{display:block;inline-size:64px;block-size:64px;object-fit:contain}
 .desktopNav{display:flex;gap:18px;align-items:center;flex:1;justify-content:center}
 .desktopNav a{text-decoration:none;white-space:nowrap;font-size:15px;padding-block:14px;border-block-end:2px solid transparent}
@@ -247,6 +251,8 @@
 @media(max-width:767px){
  .page{font-size:17px;--header-height:74px}
  .headerInner{min-block-size:74px;padding:7px 20px;gap:10px}.logo img{inline-size:58px;block-size:58px}.languages button{font-size:14px;padding-inline:7px}
+ .currentHeader .languages .nativeLanguage[aria-current=page]{display:none}
+ .parentLogin{padding-inline:8px}
  .heroText{inset-inline:16px}.page .heroText h1{font-size:clamp(28px,8.1vw,42px);line-height:1.12}.heroAction{inset-block-end:32px;inset-inline:20px}
  .page .heroEyebrow{font-size:18px}.heroEyebrow>span{inline-size:28px}.page .heroPillars{font-size:21px}.valuesGrid{grid-template-columns:1fr}
  .section,.packageInner,.footer{padding-inline:20px}.section{padding-block:48px}

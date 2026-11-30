@@ -13,7 +13,7 @@ import {trip390StudentConduct} from './academy-trip390-student-conduct.ts';
 import {trip390LearningAssets} from './academy-trip390-learning-assets.ts';
 import {ACADEMY_CONTACT} from './academy-contact.ts';
 import {AcademyCurrentContent} from './academy-current-content.tsx';
-import {academyCurrentCopy,currentFishingContact,currentFishingPortal} from './academy-current-copy.ts';
+import {academyCurrentCopy,currentFishingContact,currentFishingPortal,currentFishingLogin} from './academy-current-copy.ts';
 
 export type Trip390SaveResult =
  | {state:'saved'; operationId:string; reference:string; email:'pending'|'not_queued'|'queued'|'sent'|'unknown'|'canceled'}
@@ -125,6 +125,7 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
  const consentCopy=trip390Copy[documentLocale].form;
  const interestLabel=currentOffer?academyCurrentCopy[locale].reserve:copy.hero.interest_cta;
  const portalHref=currentFishingPortal(locale);
+ const loginHref=currentFishingLogin(locale);
  const reserveHref=currentOffer?portalHref:'#interest';
 
  function openInterest(event?:React.MouseEvent<HTMLElement>) {
@@ -512,15 +513,16 @@ export function AcademyTrip390Page({initialLocale='en', initialOpen=false, reser
 
  return <div className={`${site.site} ${styles.page}`} ref={page} lang={locale} dir={locale==='he'?'rtl':'ltr'}>
   <a className={site.skip} href="#main">{t('Skip to content','דלגו לתוכן')}</a>
-  <header className={styles.header} ref={header}><div className={styles.headerInner}>
+  <header className={styles.header} ref={header}><div className={`${styles.headerInner}${currentOffer?' '+styles.currentHeader:''}`}>
    <a className={styles.logo} href="#main" aria-label={copy.brand}><img src="/groups/brand/jlfa-logo-locked-v1.png" width="72" height="72" alt={copy.brand}/></a>
    <nav className={styles.desktopNav} aria-label={t('Academy navigation','ניווט באקדמיה')}>{navLinks}</nav>
    <div className={styles.languages} aria-label={t('Website language','שפת האתר')}>{(['en','he'] as const).map(value=>currentOffer?<a className={styles.nativeLanguage} key={value} lang={value} aria-current={value===locale?'page':undefined} href={mainDomain?(value==='he'?'/he/fishing-academy':'/fishing-academy'):`/${value}/florida`}>{value==='en'?'English':'עברית'}</a>:<button key={value} type="button" lang={value} aria-pressed={value===locale} onClick={()=>changeLocale(value)}>{value==='en'?'English':'עברית'}</button>)}</div>
+   {currentOffer&&<a className={styles.parentLogin} href={loginHref}>{t('Log in','כניסה לחשבון')}</a>}
    <a className={`${styles.action} ${styles.headerAction}`} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a>
    <button className={styles.menuButton} ref={menuButton} type="button" aria-label={menuOpen?t('Close menu','סגירת התפריט'):t('Open menu','פתיחת התפריט')} aria-expanded={menuOpen} aria-controls="trip390-menu" onClick={()=>setMenuOpen(value=>!value)}>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">{menuOpen?<path d="m6 6 12 12M6 18 18 6"/>:<path d="M4 6h16M4 12h16M4 18h16"/>}</svg>
    </button>
-   <nav id="trip390-menu" className={styles.mobileNav} hidden={!menuOpen} aria-label={t('Mobile Academy navigation','ניווט נייד באקדמיה')}>{navLinks}<a className={styles.action} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a></nav>
+   <nav id="trip390-menu" className={styles.mobileNav} hidden={!menuOpen} aria-label={t('Mobile Academy navigation','ניווט נייד באקדמיה')}>{navLinks}{currentOffer&&<a href={loginHref}>{t('Log in','כניסה לחשבון')}</a>}<a className={styles.action} href={reserveHref} onClick={currentOffer?undefined:openInterest}>{interestLabel}</a></nav>
   </div></header>
   <main id="main" tabIndex={-1}>
    <section className={styles.hero} ref={hero} {...desktopGeometry} data-reflow={heroReflow?'true':undefined} aria-labelledby="trip390-title">

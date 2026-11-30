@@ -218,12 +218,13 @@
 .footer {
   border-block-start: 1px solid #d6e0e6;
   padding-block: 32px 38px;
+  text-align: center;
 }
 .footerActions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
+  justify-content: center;
+  gap: 16px 24px;
   flex-wrap: wrap;
 }
 .primary {
@@ -249,6 +250,7 @@
 .contact {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
   min-block-size: 44px;
   color: #092668;
@@ -261,8 +263,12 @@
   margin-block-start: 14px !important;
   max-inline-size: 78ch;
 }
+.footer > .small {
+  margin-inline: auto;
+}
 .legalNav {
   display: flex;
+  justify-content: center;
   gap: 24px;
   flex-wrap: wrap;
   margin-block-start: 18px;
@@ -277,16 +283,29 @@
 }
 .legalDetails {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 24px;
+  max-inline-size: 56rem;
+  margin-inline: auto;
   margin-block-start: 6px;
+  text-align: start;
 }
 .legalDetails details {
   border-block-start: 1px solid #d6e0e6;
 }
 .legalDetails summary {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 1.5rem;
   font-size: 15px;
   min-block-size: 48px;
+}
+.legalDetails summary > .question {
+  grid-column: 2;
+  text-align: center;
+}
+.legalDetails summary > .glyph {
+  grid-column: 3;
+  justify-self: center;
 }
 .legalDetails details > div {
   padding: 8px 0 20px;

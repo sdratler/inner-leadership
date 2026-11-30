@@ -9,7 +9,7 @@ import {
   type TripLandingLocale,
 } from './metadata.ts';
 import { AcademyCurrentContent } from '../group-application/academy-current-content.tsx';
-import { academyCurrentCopy, currentFishingPortal } from '../group-application/academy-current-copy.ts';
+import { academyCurrentCopy, currentFishingPortal, currentFishingLogin } from '../group-application/academy-current-copy.ts';
 import styles from './landing.module.css';
 
 export type IndividualTripLandingProps = {
@@ -155,6 +155,9 @@ export function IndividualTripLanding({
                 </a>
               ))}
             </nav>
+            <a className={styles.parentLogin} href={currentFishingLogin(locale)}>
+              {locale === 'he' ? 'כניסה לחשבון' : 'Log in'}
+            </a>
             <a className={styles.headerContact} href={contact} target="_blank" rel="noopener noreferrer">
               {t.whatsapp} <span aria-hidden="true">↗</span>
             </a>

@@ -20,6 +20,9 @@ const copy = {
   en: {
     title: "Sign in to Fishing Academy",
     help: "Use the private account that was created or invited for you.",
+    signupTitle: "Haven’t signed up yet?",
+    signupHelp: "Fill out the form to choose your dates, and we’ll email you a link to access your account.",
+    signupAction: "Choose dates and sign up",
     email: "Email",
     password: "Password",
     showPassword: "Show password",
@@ -46,6 +49,9 @@ const copy = {
   he: {
     title: "כניסה לאקדמיה לדיג",
     help: "יש להשתמש בחשבון הפרטי שנוצר או הוזמן עבורכם.",
+    signupTitle: "עדיין לא נרשמתם?",
+    signupHelp: "מלאו את הטופס ובחרו תאריכים שמתאימים לכם. נשלח לכם בדוא״ל קישור לקבלת גישה לחשבון.",
+    signupAction: "בחירת תאריכים והרשמה",
     email: "דוא״ל",
     password: "סיסמה",
     showPassword: "הצגת סיסמה",
@@ -215,6 +221,11 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
         <button className={styles.secondary} disabled={busy || !hydrated} type="button" onClick={() => { setPasswordVisible(false); setMode("login"); setStatus(""); }}>{t.back}</button>
       </form> : <form action={(form) => void login(form)}>
         <h1 id="login-title">{t.title}</h1><p>{t.help}</p>
+        {(fishingParentEntry || genericFishingEntry) && <section className={styles.signup} aria-labelledby="signup-title">
+          <h2 id="signup-title">{t.signupTitle}</h2>
+          <p>{t.signupHelp}</p>
+          <Link className={styles.signupLink} href={`/${locale}/trips`}>{t.signupAction}</Link>
+        </section>}
         <label>{t.email}<input name="email" type="email" required autoComplete="username" /></label>
         <label>{t.password}<input id="login-password" name="password" type={passwordVisible ? "text" : "password"} required autoComplete="current-password" /></label>
         <button className={styles.passwordToggle} type="button" aria-controls="login-password" aria-pressed={passwordVisible} disabled={!hydrated} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? t.hidePassword : t.showPassword}</button>

@@ -57,6 +57,11 @@
 .card .passwordToggle { justify-self: start; min-height: 44px; }
 .card :is(button, input, a):focus-visible { outline: 3px solid var(--ls-teal); outline-offset: 3px; }
 .status { min-height: 26px; margin-block-start: 17px !important; color: var(--ls-danger, #8b2c2c) !important; }
+.signup { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--ls-line); border-radius: 10px; }
+.signup h2 { margin: 0; color: var(--ls-deep); font-size: 1rem; line-height: 1.4; }
+.signup p { font-size: 1rem; line-height: 1.6; }
+.signupLink { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 18px; border: 1px solid var(--ls-line); border-radius: 10px; color: var(--ls-deep); background: #fff; font-weight: 750; text-align: center; text-decoration: none; }
+.signupLink:hover { background: var(--ls-sand-100); }
 .language { display: inline-flex; min-height: 44px; align-items: center; margin-block-start: 6px; font-weight: 650; }
 @media (max-width: 560px) {
   .page { align-items: start; padding: 16px; }

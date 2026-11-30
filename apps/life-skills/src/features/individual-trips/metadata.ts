@@ -28,6 +28,9 @@ export const TRIP_SERVICE_ORIGIN = 'https://life-skills.bneineviimacademy.org';
 export function tripPortalUrl(locale: TripLandingLocale) {
   return TRIP_SERVICE_ORIGIN + '/' + locale + '/trips';
 }
+export function tripParentLoginUrl(locale: TripLandingLocale) {
+  return TRIP_SERVICE_ORIGIN + '/' + locale + '/login?next=' + encodeURIComponent('/' + locale + '/trips');
+}
 export function fishingHomeMetadata(locale: TripLandingLocale, mode: AcademyRouteMode) {
   const origin = mode === 'bna' ? 'https://bneineviimacademy.org' : TRIP_SERVICE_ORIGIN;
   const home = (language: TripLandingLocale) => origin + academyPath(language, '', mode);
