@@ -48,7 +48,11 @@ describe('ALIGNMENT-01 current public presentation', () => {
       expect(html).toContain('9–17');
       expect(html).toContain('name="current-fishing-faq"');
       expect(html).toContain('305-427-8909');
-      for (const value of ['$150', '$100', '$300', '$250']) expect(html).toContain(value);
+      const price = t.questions.find(row => row[0] === 'price')![2];
+      for (const value of ['150', '100', '300', '250']) expect(price).toContain(value);
+      expect(price).toContain(locale === 'en' ? '$' : 'דולר');
+      expect(html).not.toMatch(/Half.day|חצי יום/);
+      expect(html).toContain(locale === 'en' ? 'Full-Day Fishing Trip' : 'טיול דיג ליום שלם');
       expect(html).toContain('id="privacy"');
       expect(html).toContain('href="#privacy"');
       expect(html).toContain('id="terms"');

@@ -47,17 +47,17 @@ export const academyCurrentCopy = {
       [
         'trips',
         'What kinds of trips do you offer?',
-        'Half-day local pier fishing and full-day Florida Keys bridge fishing. Regular outings are planned for Sundays, in a Torah atmosphere.',
+        'Full-Day Fishing Trips: about six hours of fishing and approximately eight hours including travel, in a Torah atmosphere. One outing is planned for Sunday; a separately configured Florida Keys bridge trip is another option. Exact pickup and return times appear on each offer.',
       ],
       [
         'price',
         'How much does a trip cost?',
-        'Local: $150; each additional sibling $100. Keys: $300; each additional sibling $250. Your final price is confirmed before booking.',
+        'Full-Day Fishing Trip: $150 for the first child and $100 for the second child from the same household on the same trip. Further-child pricing for this offer is not configured. Keys retains its separate $300/$250 quoted terms. Review the final itemized offer before booking.',
       ],
       [
         'included',
         'What is included?',
-        'Transportation, fishing rod, bait, tackle and water. Bring your own food.',
+        'Transportation, bait, tackle, water and rods for use during the trip. Rods are supplied for use, not as a take-home gift. Bring your own food. Exact arrangements appear on your offer.',
       ],
       ['experience', 'Do I need fishing experience?', 'No. Beginners and experienced anglers are welcome.'],
       [
@@ -143,14 +143,14 @@ export const academyCurrentCopy = {
       [
         'trips',
         'אילו טיולים אתם מציעים?',
-        'טיולי דיג של חצי יום ברציפים באזור וטיולי יום מלא לדיג מגשרים בפלורידה קיז. הטיולים הרגילים מתוכננים לימי ראשון, באווירה תורנית.',
+        'טיול דיג ליום שלם: כשש שעות דיג וכשמונה שעות בסך הכול, כולל הנסיעות, באווירה תורנית. מתוכנן טיול אחד ביום ראשון; טיול דיג בגשרי פלורידה קיז מוגדר בנפרד. זמני האיסוף והחזרה המדויקים יופיעו בכל הצעה.',
       ],
       [
         'price',
         'כמה עולה טיול?',
-        'מקומי: $150; כל אח נוסף $100. קיז: $300; כל אח נוסף $250. המחיר הסופי יאושר לפני ההזמנה.',
+        'טיול דיג ליום שלם: 150 דולר לילד הראשון ו־100 דולר לילד השני מאותו משק בית באותו טיול. מחיר לילד נוסף בהצעה זו טרם הוגדר. לקיז נשמרים תנאי ההצעה הנפרדים של 300/250 דולר. לפני ההזמנה תוצג הצעה סופית ומפורטת.',
       ],
-      ['included', 'מה כלול?', 'הסעה, חכה, פיתיון, ציוד דיג ומים. יש להביא אוכל מהבית.'],
+      ['included', 'מה כלול?', 'הסעה, פיתיון, ציוד דיג, מים וחכות לשימוש במהלך הטיול. החכות מיועדות לשימוש ואינן מתנה לקחת הביתה. יש להביא אוכל מהבית. הסידורים המדויקים יופיעו בהצעה.'],
       ['experience', 'האם צריך ניסיון בדיג?', 'לא. הטיולים מתאימים למתחילים ולבנים בעלי ניסיון.'],
       [
         'pickup',

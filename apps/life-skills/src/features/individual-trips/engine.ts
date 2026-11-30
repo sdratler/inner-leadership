@@ -110,6 +110,7 @@ export function projectTripState(state: TripState, actor: TripActor, now = new D
   result.receipts = result.receipts.filter(row => row.householdId === family.id).map(row=>({...row,...(row.creditResolutions?{creditResolutions:row.creditResolutions.map(resolution=>({...resolution,note:'',ownerAccountId:''}))}:{})})); result.allocations = result.allocations.filter(row => row.householdId === family.id); result.creditLedger = result.creditLedger.filter(row => row.householdId === family.id);
   result.waitlist=result.waitlist.filter(row=>row.householdId===family.id).map(row=>({...row,note:''}));
   result.weekBundles = (result.weekBundles ?? []).filter(row => row.householdId === family.id);
+  // Keep owner configuration private; publish only the eligible-family DTO.
   result.publishedWeeks = publishedTripWeeks(state,now,family);
   delete result.weeks;
   return result;

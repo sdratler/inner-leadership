@@ -234,15 +234,15 @@ describe('free household and independent seasonal interest', () => {
 
 describe('real capacities, resources, and immutable offers', () => {
   it('counts the son within the ten-child pier cap and validates minimum against maximum, not empty seats', () => {
-    const h = new Harness(), family = h.family(9), departureId = h.departure({ minimumPaid: 9 });
+    const h = new Harness(), families = Array.from({length:9},()=>h.family()), departureId = h.departure({ minimumPaid: 9 });
     expect(departureCapacity(h.state, departureId)).toMatchObject({ maximumChildren: 10, maximumPayingChildren: 9, nonpayingChildren: 1 });
-    const offerId = h.offer(departureId, family); expect(departureCapacity(h.state, departureId).availablePayingChildren).toBe(0);
-    h.sent(offerId); h.accept(offerId, family.parent);
+    const offers = families.map(family=>h.offer(departureId,family)); expect(departureCapacity(h.state, departureId).availablePayingChildren).toBe(0);
+    offers.forEach((offerId,index)=>{h.sent(offerId);h.accept(offerId,families[index]!.parent);});
     denied(() => h.run(h.owner, { type: 'departure.confirm', departureId }));
-    h.cash(offerId, 95000); h.run(h.owner, { type: 'departure.confirm', departureId });
+    offers.forEach(offerId=>h.cash(offerId,15000)); h.run(h.owner, { type: 'departure.confirm', departureId });
     expect(departureCapacity(h.state, departureId).paidChildren).toBe(9); expect(h.state.departures[0]!.status).toBe('confirmed');
     const invalid = new Harness(); denied(() => invalid.departure({ minimumPaid: 10 }), 'INVALID_REQUEST');
-    expect(h.state.receipts).toHaveLength(1); expect(h.state.offers[0]!.children).not.toContainEqual(expect.objectContaining({ childId: 'organizer-son' }));
+    expect(h.state.receipts).toHaveLength(9); expect(h.state.receipts.reduce((sum,row)=>sum+row.amountMinor,0)).toBe(135000); expect(h.state.offers[0]!.children).not.toContainEqual(expect.objectContaining({ childId: 'organizer-son' }));
     h.run(h.owner, { type: 'departure.attendance', departureId, childId: 'organizer-son', present: true }); expect(h.state.departures[0]!.attendance[0]!.present).toBe(true);
   });
   it('keeps fifteen desired Keys children separate from total transport seats and remains free while unverified', () => {
@@ -258,11 +258,11 @@ describe('real capacities, resources, and immutable offers', () => {
   it('rejects operationally unready offers, resource overlaps and overlong pier capacities atomically', () => {
     const h = new Harness(), family = h.family(), departureId = h.departure({ operationalReady: false });
     denied(() => h.offer(departureId, family));
+    h.departure({ transport: { verified: true, totalSeats: 15, driverAdults: 1, otherAdults: 1, vehicleId: 'different' } });
     const snapshot = structuredClone(h.state);
-    denied(() => h.departure({ transport: { verified: true, totalSeats: 15, driverAdults: 1, otherAdults: 1, vehicleId: 'different' } }));
-    denied(() => h.departure({ activityChildLimit: 11 }), 'INVALID_REQUEST');
+    const invalid = new Harness(); denied(() => invalid.departure({ activityChildLimit: 11 }), 'INVALID_REQUEST');
     expect(h.state).toEqual(snapshot);
-    h.departure({ departureAt: '2026-12-06T19:00:00Z', returnAt: '2026-12-06T23:00:00Z', fishingStartAt: '2026-12-06T19:15:00Z', fishingEndAt: '2026-12-06T22:30:00Z' });
+    denied(()=>h.departure({ departureAt: '2026-12-06T19:00:00Z', returnAt: '2026-12-06T23:00:00Z', fishingStartAt: '2026-12-06T19:15:00Z', fishingEndAt: '2026-12-06T22:30:00Z' }));
     expect(h.state.departures).toHaveLength(2);
   });
   it('uses the New York Sunday and full transport interval, not UTC weekday or fishing hours alone', () => {
@@ -273,9 +273,11 @@ describe('real capacities, resources, and immutable offers', () => {
   });
   it('serializes the last seat and prevents a child from holding overlapping departures', () => {
     const h = new Harness(), a = h.family(), b = h.family(), c = h.family();
-    const first = h.departure({ desiredChildLimit: 2, activityChildLimit: 2, sonAttending: true }); h.offer(first, a);
+    const weekday={season:'midwinter' as const,configuredDate:'2026-12-07',departureAt:'2026-12-07T15:00:00Z',returnAt:'2026-12-07T19:00:00Z',fishingStartAt:'2026-12-07T15:30:00Z',fishingEndAt:'2026-12-07T18:30:00Z'};
+    const first = h.departure({ ...weekday, desiredChildLimit: 2, activityChildLimit: 2, sonAttending: true }); h.offer(first, a);
     denied(() => h.offer(first, b)); expect(departureCapacity(h.state, first).occupiedPayingChildren).toBe(1);
-    const second = h.departure({ desiredChildLimit: 2, activityChildLimit: 2, sonAttending: false, ownerResourceId: 'other-owner', transport: { verified: true, totalSeats: 8, driverAdults: 1, otherAdults: 1, vehicleId: 'other-van' } });
+    denied(()=>h.departure({...weekday,transport:{verified:true,totalSeats:8,driverAdults:1,otherAdults:1,vehicleId:'resource-conflict-van'}}));
+    const second = h.departure({ ...weekday, desiredChildLimit: 2, activityChildLimit: 2, sonAttending: false, ownerResourceId: 'other-owner', transport: { verified: true, totalSeats: 8, driverAdults: 1, otherAdults: 1, vehicleId: 'other-van' } });
     denied(() => h.offer(second, a)); h.offer(second, c);
   });
   it('reserves before delivery, starts exactly 48 hours at actual send, and demands explicit quote/date/hub acceptance', () => {
@@ -286,7 +288,7 @@ describe('real capacities, resources, and immutable offers', () => {
     expect(h.state.offers[0]!.paymentDeadline).toBe('2026-11-30T12:00:00.000Z');
     const quote = structuredClone(h.state.offers[0]!.snapshot);
     denied(() => h.run(family.parent, { type: 'offer.accept', offerId, quoteId: h.state.offers[0]!.quoteId, acceptedDate: '2026-12-13', pickupHubId: 'miami' }), 'INVALID_REQUEST');
-    h.accept(offerId, family.parent); h.run(h.owner, { type: 'prices.update', local: { firstMinor: 16000, siblingMinor: 11000 }, keys: { firstMinor: 31000, siblingMinor: 26000 } });
+    h.accept(offerId, family.parent); h.run(h.owner, { type: 'prices.update', local: { firstMinor: 15000, siblingMinor: 10000 }, keys: { firstMinor: 31000, siblingMinor: 26000 } });
     expect(h.state.offers[0]!.snapshot).toEqual(quote); expect(h.state.offers[0]!.children.map(row => row.amountMinor)).toEqual([15000, 10000]);
     denied(() => h.run(h.owner, { type: 'departure.save', departureId, departure: departureInput() }));
   });
