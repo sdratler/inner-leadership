@@ -7,7 +7,7 @@ import { publishedTripWeeks } from './week-catalogue.ts';
 import { weekComponents } from './week-engine.ts';
 import { bundleOffers, paymentAnchor, paymentOffers } from './week-payment.ts';
 import type { TripGroupSummary } from './contract.ts';
-import { chooseDepartureMeeting, departureMeetings, interestedInDeparture, transportAndActivityCapacity, validateDepartureMeetings } from './trip-meetings.ts';
+import { acceptedDemandOffers, familyDemandRequests, chooseDepartureMeeting, departureMeetings, interestedInDeparture, transportAndActivityCapacity, validateDepartureMeetings } from './trip-meetings.ts';
 export type { TripState, TripActor, TripCommand } from './contract.ts';
 
 export function initialTripState(): TripState {
@@ -49,7 +49,7 @@ export function departureCapacity(state: TripState, itemOrId: TripDeparture | st
   const capacity = transportAndActivityCapacity(state, item, nonpayingChildren);
   const relevant = state.offers.filter(row => row.departureId === item.id);
   const paidChildren = sum(relevant.map(row => row.children.filter(child => child.status === 'confirmed' && !child.cancellationReceivedAt && paidMinor(state, row, child) >= child.amountMinor && row.acceptedAt !== null).length));
-  return { ...capacity, desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, heldPayingChildren: capacity.occupiedPayingChildren - paidChildren, paidChildren, minimumPaid: item.minimumPaid, minimumFeasible: item.minimumPaid <= capacity.maximumPayingChildren };
+  return { ...capacity, desiredChildLimit: item.desiredChildLimit, activityChildLimit: item.activityChildLimit, nonpayingChildren, heldPayingChildren: capacity.occupiedPayingChildren - paidChildren, paidChildren, minimumPaid: item.minimumPaid, minimumFeasible: capacity.existingRidersFit && item.minimumPaid <= capacity.maximumPayingChildren };
 }
 
 function availableToFamily(item: TripDeparture, family: TripHousehold, now: Date): boolean {
@@ -70,8 +70,8 @@ function groupSummary(state: TripState, item: TripDeparture, eligibleParents: Re
 /** Demand counts unique child identities; an any-of group never becomes N boys. */
 export function tripDemand(state: TripState) {
   const unique = new Set<string>(), byOption = new Map<string, { date: string; kind: 'local' | 'keys'; childIds: Set<string>; allChildIds: Set<string>; anyChildIds: Set<string> }>();
-  for (const family of state.households) for (const request of family.availability.filter(row => row.status === 'interested')) {
-    const accepted = state.offers.filter(offer => offer.householdId === family.id && offer.acceptedAt && offer.children.some(child => child.childId === request.childId && activeChild(child) && child.requestGroupIds.includes(request.id)));
+  for (const family of state.households) for (const request of familyDemandRequests(state,family).filter(row => row.status === 'interested')) {
+    const accepted = acceptedDemandOffers(state,family.id,request);
     if (request.selection === 'any' && accepted.length) continue;
     const options = request.options.filter(option => !accepted.some(offer => offer.snapshot.date === option.date && offer.snapshot.kind === option.kind));
     if (options.length) unique.add(request.childId);
@@ -382,16 +382,19 @@ export function applyTripCommand(initial: TripState, actor: TripActor, input: Tr
   } else if (command.type === 'week.request') {
     const family = parent ?? fail('FORBIDDEN'), week = state.weeks?.find(row => row.id === command.weekId && row.published) ?? fail('NOT_FOUND');
     const components = weekComponents(state, week); ensure(components.length === week.componentCount && components.every(component => ms(component.departureAt) > context.now.getTime()));
+    ensure(week.revision===command.weekRevision && components.length===command.dates.length &&
+      components.every((component,index)=>nyDate(component.departureAt)===command.dates[index]));
     ensure(command.childIds.every(id => family.children.some(child => child.id === id)), 'NOT_FOUND');
     ensure(command.childIds.every(id => { const child = family.children.find(row => row.id === id)!; return isCurrentTripChildEligible(child) && components.every(component => child.mediaUse === (component.mediaGroup === 'yes')); }), 'INVALID_REQUEST');
     const existing = family.weekInterests?.find(row => row.weekId === week.id), history = existing?.history ?? [];
-    if (existing) history.push({ weekRevision: existing.weekRevision, dates: existing.dates, childIds: existing.childIds, status: existing.status, note: existing.note, replacedAt: now });
+    if (existing) history.push({ weekRevision: existing.weekRevision, dates: existing.dates, ...(existing.components ? {components:existing.components} : {}), childIds: existing.childIds, status: existing.status, note: existing.note, replacedAt: now });
     const interest = { id: existing?.id ?? nextId(), weekId: week.id, weekRevision: week.revision, title: week.title, startDate: week.startDate,
-      dates: components.map(component => nyDate(component.departureAt)), childIds: command.childIds, status: 'interested' as const, note: command.note, requestedAt: existing?.requestedAt ?? now, history };
+      dates: components.map(component => nyDate(component.departureAt)),
+      components:components.map(component => ({departureId:component.id, date:nyDate(component.departureAt), kind:component.kind})), childIds: command.childIds, status: 'interested' as const, note: command.note, requestedAt: existing?.requestedAt ?? now, history };
     if (existing) Object.assign(existing, interest); else (family.weekInterests ??= []).push(interest); touched.add(family.id); reply.id = interest.id;
   } else if (command.type === 'week.withdraw') {
     const family = parent ?? fail('FORBIDDEN'), interest = family.weekInterests?.find(row => row.id === command.interestId) ?? fail('NOT_FOUND');
-    if (interest.status !== 'withdrawn') interest.history.push({ weekRevision: interest.weekRevision, dates: interest.dates, childIds: interest.childIds, status: interest.status, note: interest.note, replacedAt: now });
+    if (interest.status !== 'withdrawn') interest.history.push({ weekRevision: interest.weekRevision, dates: interest.dates, ...(interest.components ? {components:interest.components} : {}), childIds: interest.childIds, status: interest.status, note: interest.note, replacedAt: now });
     interest.status = 'withdrawn'; touched.add(family.id); reply.id = interest.id;
   } else if (command.type === 'week.offer.prepare') {
     const week = state.weeks?.find(row => row.id === command.weekId) ?? fail('NOT_FOUND'), components = weekComponents(state, week, true);

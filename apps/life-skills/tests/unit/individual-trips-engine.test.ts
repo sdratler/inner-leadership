@@ -36,6 +36,18 @@ function allocatedLive(state: TripState) { return state.allocations.filter(row =
 describe('published group progress and voluntary meeting changes', () => {
   const alt = {id:'pier',label:'Pier meeting point',mode:'dropoff' as const,meetAt:'2026-12-06T15:30:00Z',collectAt:'2026-12-06T18:30:00Z'};
   const date = '2026-12-06';
+  it('requires a verified seat for every existing rider even when other children may meet at the pier',()=>{
+    const h=new Harness(),parent=h.family();
+    const roster={sonAttending:true,otherNonpayingChildren:[{id:randomUUID(),name:'Another nonpaying child'}]};
+    const vehicle={verified:true,totalSeats:3,driverAdults:1,otherAdults:0,vehicleId:'actual-car'};
+    denied(()=>h.departure({...roster,published:true,meetingOptions:[alt],transport:{...vehicle,totalSeats:2}}),'INVALID_REQUEST');
+    const id=h.departure({...roster,published:true,meetingOptions:[alt],transport:vehicle});
+    expect(departureCapacity(h.state,id)).toMatchObject({minimumFeasible:true,remainingTransportPlaces:0});
+    // A legacy record with drifted vehicle limits cannot be sold to a drop-off family.
+    h.state.departures[0]!.transport.totalSeats=2;
+    expect(departureCapacity(h.state,id)).toMatchObject({minimumFeasible:false,availablePayingChildren:0});
+    denied(()=>h.run(h.owner,{type:'offer.prepare',departureId:id,householdId:parent.parent.householdId,childIds:parent.children,meetingId:'pier',ownerNote:''}));
+  });
   it('only publishes aggregates for eligible, active Fishing families and never discloses a roster', () => {
     const h=new Harness(), a=h.family(), b=h.family(), inactive=h.family();
     const id=h.departure({published:true,meetingOptions:[alt]});

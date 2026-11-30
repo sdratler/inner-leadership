@@ -124,7 +124,7 @@ export const tripCommandSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('offer.prepare'), departureId: id, householdId: id, childIds, ownerNote: note, meetingId: label.optional(), requestBindings: z.array(z.object({ childId: id, requestId: id }).strict()).max(15).default([]) }).strict(),
   z.object({ ...base, type: z.literal('week.save'), weekId: id.optional(), week: z.object({ title: label, startDate: date, componentCount: z.union([z.literal(4), z.literal(5)]), departureIds: z.array(id).max(5), published: z.boolean(), prices: z.array(z.object({ departureId: id, firstMinor: money, secondMinor: money }).strict()).min(4).max(5).nullable(), terms: z.object({ cancellationBasis: z.literal('actual_component_paid_value'), creditTermsAcknowledged: z.literal(true), note }).strict().nullable() }).strict() }).strict(),
   z.object({ ...base, type: z.literal('week.offer.prepare'), weekId: id, householdId: id, childIds, ownerNote: note, meetingIds: z.record(id, label).optional() }).strict(),
-  z.object({ ...base, type: z.literal('week.request'), weekId: id, childIds, note }).strict(),
+  z.object({ ...base, type: z.literal('week.request'), weekId: id, weekRevision:z.number().int().positive(), dates:z.array(date).min(4).max(5), childIds, note }).strict(),
   z.object({ ...base, type: z.literal('week.withdraw'), interestId: id }).strict(),
   z.object({ ...base, type: z.literal('week.accept'), bundleId: id, quoteId: id, components: z.array(z.object({ offerId: id, quoteId: id, acceptedDate: date, pickupHubId: label }).strict()).min(4).max(5) }).strict(),
   z.object({ ...base, type: z.literal('delivery.record_sent'), offerId: id, sentAt: instant, shortNoticeDeadline: instant.optional() }).strict(),

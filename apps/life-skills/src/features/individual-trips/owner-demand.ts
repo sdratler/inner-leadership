@@ -1,22 +1,22 @@
 import { TRIP_TIME_ZONE, currentTripWhatsAppConsent, normalizeTripPhone, type TripKind, type TripOwnerContact, type TripState } from './contract.ts';
 import { departureCapacity } from './engine.ts';
-import { departureMeetings } from './trip-meetings.ts';
+import { acceptedDemandOffers, familyDemandRequests, departureMeetings } from './trip-meetings.ts';
 
 export function tripDate(value: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TRIP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value));
   return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)!.value).join('-');
 }
 export function ownerSundayDates(state: TripState): string[] {
-  return [...new Set([...state.households.flatMap(family => family.availability.filter(request => request.status === 'interested').flatMap(request => request.options.map(option => option.date))), ...state.departures.map(item => tripDate(item.departureAt))])].sort();
+  return [...new Set([...state.households.flatMap(family => familyDemandRequests(state,family).filter(request => request.status === 'interested').flatMap(request => request.options.map(option => option.date))), ...state.departures.map(item => tripDate(item.departureAt))])].sort();
 }
 export type OwnerDemandRow = { householdId: string; childId: string; childName: string; age: number; guardianName: string; pickupAreas: string[]; selections: ('all' | 'any')[]; activeInterest: boolean; offers: { departureId: string; paid: boolean }[] };
 export function ownerDemandRows(state: TripState, date: string, kind: TripKind): OwnerDemandRow[] {
   const rows: OwnerDemandRow[] = [];
   for (const family of state.households) for (const child of family.children) {
-    const requests = family.availability.filter(request => request.status === 'interested' && request.childId === child.id && request.options.some(option => option.date === date && option.kind === kind));
+    const requests = familyDemandRequests(state,family).filter(request => request.status === 'interested' && request.childId === child.id && request.options.some(option => option.date === date && option.kind === kind));
     if (!requests.length) continue;
     const activeInterest = requests.some(request => {
-      const accepted = state.offers.filter(offer => offer.householdId === family.id && offer.acceptedAt && offer.children.some(item => item.childId === child.id && item.status !== 'cancelled' && item.requestGroupIds.includes(request.id)));
+      const accepted = acceptedDemandOffers(state,family.id,request);
       return !(request.selection === 'any' && accepted.length) && !accepted.some(offer => offer.snapshot.date === date && offer.snapshot.kind === kind);
     });
     const offers = state.offers.filter(offer => offer.householdId === family.id && offer.snapshot.date === date && offer.snapshot.kind === kind).flatMap(offer => offer.children.filter(item => item.childId === child.id && item.status !== 'cancelled').map(item => ({ departureId: offer.departureId, paid: item.status === 'confirmed' && offer.acceptedAt !== null && state.allocations.filter(allocation => allocation.offerId === offer.id && allocation.childId === child.id).reduce((sum, allocation) => sum + allocation.amountMinor, 0) >= item.amountMinor })));

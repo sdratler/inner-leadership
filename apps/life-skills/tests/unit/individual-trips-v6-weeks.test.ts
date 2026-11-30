@@ -11,7 +11,8 @@ import { TripPurchaseWebhook } from '../../src/features/individual-trips/purchas
 import type { TripInvoiceOrder } from '../../src/features/individual-trips/invoice-issuer.ts';
 import type { VerifiedTripInvoice } from '../../src/features/individual-trips/invoice-provider.ts';
 import type { TripDepartureInput, TripReply } from '../../src/features/individual-trips/contract.ts';
-import { dueMinor } from '../../src/features/individual-trips/engine.ts';
+import { ownerDemandRows } from '../../src/features/individual-trips/owner-demand.ts';
+import { dueMinor, tripDemand } from '../../src/features/individual-trips/engine.ts';
 import { publishedTripWeeks } from '../../src/features/individual-trips/week-catalogue.ts';
 import { deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION, type TripSettlementMailGrant } from '../../src/features/individual-trips/operational-mail.ts';
 
@@ -99,9 +100,17 @@ it('rolls back every day and operation if queue insertion fails after atomic pre
 
 it('retains free week request history and withdrawal without creating a hold/payment, and refuses revoked membership', async () => {
   const parent = await family(), week = await configuredWeek(), revision = (await trips.read(fx.parent.actor)).revision, operationId = randomUUID();
-  const input = { type: 'week.request', operationId, expectedRevision: revision, weekId: week.id, childIds: parent.childIds, note: 'Synthetic free interest' };
+  const input = { type: 'week.request', operationId, expectedRevision: revision, weekId: week.id, weekRevision:1, dates:['2027-06-14','2027-06-15','2027-06-16','2027-06-17'], childIds: parent.childIds, note: 'Synthetic free interest' };
+  await expect(trips.execute(fx.parent.actor,{...input,dates:[...input.dates.slice(0,3),'2027-06-18']})).rejects.toMatchObject({code:'CONFLICT'});
+  await expect(trips.execute(fx.parent.actor,{...input,weekRevision:2})).rejects.toMatchObject({code:'CONFLICT'});
   const saved = await trips.execute(fx.parent.actor, input); expect((await trips.execute(fx.parent.actor, input)).replayed).toBe(true);
+  const ownerState=await trips.read(fx.owner.actor);
+  expect(tripDemand(ownerState).uniqueChildren).toBe(parent.childIds.length);
+  expect(ownerDemandRows(ownerState,input.dates[0]!,'local').filter(r=>r.activeInterest)).toHaveLength(parent.childIds.length);
+  const parentProjection=await trips.read(fx.parent.actor);
+  expect(parentProjection.groupSummaries!.map(r=>r.interestedChildren)).toEqual(input.dates.map(()=>parent.childIds.length));
   await command(fx.parent.actor, { type: 'week.withdraw', interestId: saved.id });
+  expect(tripDemand(await trips.read(fx.owner.actor)).uniqueChildren).toBe(0);
   const state = await trips.read(fx.parent.actor); expect(state.households[0]!.weekInterests![0]).toMatchObject({ status: 'withdrawn', dates: ['2027-06-14', '2027-06-15', '2027-06-16', '2027-06-17'] });
   expect(state.households[0]!.weekInterests![0]!.history).toHaveLength(1); expect(state.offers).toHaveLength(0); expect(state.receipts).toHaveLength(0);
   await fx.db.query("UPDATE ls_individual_trips.memberships SET state='revoked',revoked_at=$2 WHERE account_id=$1", [fx.parent.actor.id, fx.clock.now()]);
