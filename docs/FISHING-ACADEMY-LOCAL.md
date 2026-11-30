@@ -13,6 +13,8 @@ the adopted dashboard, standard trip, seasonal week, and private recognition cla
 Application code lives in `apps/life-skills`. The English family and owner entries are
 `/en/trips` and `/en/trips/owner` on the Fishing service. Their Hebrew counterparts use `/he/`.
 Families start with the family and possible-date form. Returning parents use their native Fishing sign-in.
+Parents use Trips for the calendar and exact offers, Kids for family information, Payments for outstanding balances and receipts, and Leadership Board for authorized photos and recognition. The owner can select a date to see individual and weekly requests. To open a real departure, enter its venue, times, eligible group, pickup and vehicle occupancy, then publish it. To offer a summer week, select its four or five real departures, enter each component fare and review the allocation terms before preparing the household offer. Use the existing hosted invoice for the accepted purchase. Check the actual delivery timestamp for the payment window.
+
 Each release has its own code, test and deployment evidence in [the engineering changelog](../ops/agent-changelog.md).
 
 ## Historical November 27 implementation
