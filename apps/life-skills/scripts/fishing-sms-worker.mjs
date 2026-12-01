@@ -120,14 +120,17 @@ export function initialState(config) {
   return {binding:validateConfig(config),checkpoint:config.startAt,known:[],seen:[],pending:[],finishes:[]};
 }
 
-function sortEvents(a,b) {
-  const byDate = Date.parse(a.occurredAt)-Date.parse(b.occurredAt);
-  if (byDate) return byDate;
-  // Sort numeric Beeper sort keys without losing precision. Prefer STOP for an unorderable tie.
+function providerOrder(a,b) {
   if (/^\d+$/.test(a.sortKey) && /^\d+$/.test(b.sortKey)) {
     const x=BigInt(a.sortKey), y=BigInt(b.sortKey);
     if(x!==y) return x<y?-1:1;
   }
+  return 0;
+}
+
+function sortEvents(a,b) {
+  const order = Date.parse(a.occurredAt)-Date.parse(b.occurredAt) || providerOrder(a,b);
+  if (order) return order;
   const priority = event => stops.has(word(event.text)) ? 2 : Number(word(event.text)==='HELP');
   const byPriority = priority(a)-priority(b);
   if (byPriority) return byPriority;
@@ -207,6 +210,14 @@ export async function poll({config,beeper,post,state,save,now=Date.now()}) {
     for(;;){
       const queue=[...discovered.values()].filter(e=>!handled.has(e.eventId)).sort(sortEvents);
       if(!queue.length)break;
+      const boundaries=new Map();
+      for(const control of discovered.values()){
+        const keyword=word(control.text);
+        if(keyword!=='FISHING' && keyword!=='HELP' && !stops.has(keyword)) continue;
+        const at=control.occurredAt;
+        if(!boundaries.has(at)) boundaries.set(at,[]);
+        boundaries.get(at).push(control);
+      }
       let reload=false;
       for(const event of queue){
         handled.add(event.eventId);
@@ -224,6 +235,10 @@ export async function poll({config,beeper,post,state,save,now=Date.now()}) {
         }
         if(knownPeer && (event.phone!==knownPeer.phone || event.occurredAt<knownPeer.firstAt))continue;
         if(!isControl && (!subscribed || config.mode!=='google-messages'))continue;
+        // The query timestamps are inclusive. A text at an exact boundary must be provably
+        // inside the opted-in interval, including when it first appears on a later result page.
+        if(!isControl && boundaries.get(event.occurredAt)?.some(control=>
+          providerOrder(event,control)!==(word(control.text)==='FISHING'?1:-1))) continue;
         const result=await post('ingest',{event:inboundPayload(event)});
         requireValue(result && typeof result.active==='boolean' && (result.replyId===null || isId(result.replyId)),'INVALID_INGEST_RESULT');
         requireValue(keyword!=='HELP' || !result.active,'FISHING_HANDOFF_NOT_PAUSED');

@@ -115,6 +115,17 @@ test('fresh FISHING resumes the automated questions without reading the interven
   assert.deepEqual(log.queries.filter(q=>q.chatId).map(q=>[q.from-start,q.until-start]),[[1,2],[4,60_000]]);
 });
 
+test('same-millisecond private texts are excluded unless Beeper proves they occur inside the enrollment window',async()=>{
+  const first=event('FISHING',2), handoff={...event('HELP',5),sortKey:'opaque-A'};
+  const {args,log}=simulation([
+    {...event('private before consent',1),occurredAt:first.occurredAt}, first,
+    {...event('YES',3),occurredAt:first.occurredAt}, handoff,
+    {...event('private handoff message',6),occurredAt:handoff.occurredAt,sortKey:'opaque-B'},
+  ]);
+  await poll(args);
+  assert.deepEqual(log.incoming.map(e=>e.text),['FISHING','YES','HELP']);
+});
+
 test('HELP fails closed when a stale CRM leaves automated intake active',async()=>{
   const {args,log}=simulation([event('FISHING',1),event('HELP',2),event('after handoff',3)]);
   const post=args.post;
