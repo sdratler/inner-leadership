@@ -16,6 +16,7 @@ import { IdentitySessions } from "../../src/features/identity/session-adapter.ts
 import { PostgresIdentityRateStore } from "../../src/features/identity/rate-store.ts";
 import type { Actor } from "../../src/features/identity/types.ts";
 import { IndividualTripStore } from "../../src/features/individual-trips/store.ts";
+import { newYorkDate } from "../../src/features/individual-trips/parent-model.ts";
 
 let f: Awaited<ReturnType<typeof tripDatabase>>,
   service: FishingRecognition,
@@ -88,7 +89,7 @@ async function family() {
   const input: RecognitionInput = {
     householdId: hh.householdId!,
     childId: child.id!,
-    observedOn: new Date().toISOString().slice(0, 10),
+    observedOn: newYorkDate(f.clock.now()),
     displayName: "Private child display",
     category: { en: "Teamwork", he: "שיתוף פעולה" },
     criteria: "Helped organize equipment after instruction.",

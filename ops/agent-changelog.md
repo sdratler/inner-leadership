@@ -18,7 +18,7 @@ The Version 6 production baseline is `7e7ecced9f5345a3ab493f8ef96679e2581662c0`.
 - cont AHj4eMSFMAwhdhwszInVk11JtVcMczwX1WdWY67jUYvEcmCcPDc16e4v-AzV6Et_VOH8LO9_-DYKMEkpJc7t7HuuHGXPSr2MMlRhAYSgvBs
 - del AHj4eMTebWi7dcF1t-NPT4V6s_4MOulpe2GcjeB7wMyeSDRlz_Tc3e3aWKkd0gYrwWOuLszSJYiQ1HH_RvcOQzn4_j260CRB3IIeKuYATz0
 
-**Release evidence.** The [existing review and release record](https://github.com/sdratler/inner-leadership/pull/258) tracks exact-head review, tests, deployment and live readback separately.
+**Implemented and tested.** The release build at `3e65a654` passed 20 English/Hebrew rendered journeys on the main gateway, Florida homepage and alternate trip landing at widths from 320 to 1440px. Keyboard navigation reached the form through the parent login. Both disclosures opened, menu dismissal restored focus and the private parent title retained its indexing controls. Independent review caught and verified a correction to a 320px enlarged-text login overflow. Five fully painted pier-hero regions matched the live Version 6 baseline pixel for pixel. Existing dated login drafts and their private-identity changes were left intact. The [review and release record](https://github.com/sdratler/inner-leadership/pull/258) tracks final CI, Railway deployment and live verification separately.
 
 ## 2026-11-30 · Fishing Version 6 integration
 
