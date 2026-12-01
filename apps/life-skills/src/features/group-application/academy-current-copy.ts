@@ -3,6 +3,7 @@
 export {
   TRIP_SERVICE_ORIGIN as CURRENT_FISHING_ORIGIN,
   tripPortalUrl as currentFishingPortal,
+  tripParentLoginUrl as currentFishingLogin,
 } from '../individual-trips/metadata.ts';
 export const currentFishingContact = (locale: 'en' | 'he') =>
   'https://wa.me/13054278909?text=' +
