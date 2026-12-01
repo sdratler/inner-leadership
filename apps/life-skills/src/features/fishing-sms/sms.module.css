@@ -1,0 +1,18 @@
+.smsOption {
+  padding: 15px 18px;
+  margin-block-end: 20px;
+  background: #f3f7f8;
+  border-inline-start: 3px solid #22617a;
+  border-radius: 6px;
+  color: #183744;
+}
+.smsOption h2 { margin: 0; font-size: 1.05rem; line-height: 1.4; }
+.smsOption p { margin: .4rem 0 0; line-height: 1.55; }
+.smsOption a, .smsInbox a { color: #14546d; text-underline-offset: .2em; }
+.smsOption a { display: inline-block; white-space: nowrap; }
+.smsOption a:focus-visible, .smsInbox a:focus-visible { outline: 3px solid #22617a; outline-offset: 2px; }
+.smsInbox { scroll-margin-block-start: 6rem; overflow-wrap: anywhere; }
+.smsRows { display: grid; gap: .8rem; margin: 1rem 0; padding: 0; list-style: none; }
+.smsRows li { border-block-start: 1px solid #d5e1e4; padding-block-start: .8rem; }
+.smsRows p { margin: .2rem 0; }
+.phoneLabel { max-inline-size: 44rem; border-block-start: 1px solid #d5e1e4; padding-block-start: 1.25rem; }

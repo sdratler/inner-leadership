@@ -28,6 +28,10 @@ export function googleContactsConfig(env:Record<string,string|undefined>):Google
 }
 const FIELDS="names,phoneNumbers,memberships";
 const hasPhone=(person:GoogleContact,phone:string)=>person.phoneNumbers.some(n=>normalizePhone(n.canonicalForm??n.value)===phone);
+export const hasInternationalContactPhone=(person:GoogleContact,phone:string)=>person.phoneNumbers.some(number=>{
+ const value=(number.canonicalForm??number.value).trim();
+ return /^(?:\+|00)/.test(value)&&normalizePhone(value,null)===phone;
+});
 const member=(person:GoogleContact,group:string)=>person.memberships.some(m=>m.contactGroupMembership?.contactGroupResourceName===group);
 const display=(person:GoogleContact)=>person.names.map(n=>n.displayName??"");
 /** Bounded People API transport. No schedule, CRM import, identity grant,
@@ -37,7 +41,8 @@ export class GoogleContactsClient{
  private token:string|null=null;private validUntil=0;
  private writes:Promise<void>=Promise.resolve();
  constructor(private readonly config:GoogleContactsConfig,private readonly fetcher:typeof fetch=fetch,
-  private readonly now:()=>number=Date.now){}
+  private readonly now:()=>number=Date.now,
+  private readonly managedGroupName:string=GOOGLE_LEAD_GROUP,private readonly phoneMatches=hasPhone){}
  private async json(url:string,init:RequestInit={},max=524288):Promise<unknown>{
   let response:Response;try{response=await this.fetcher(url,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});}
   catch{throw new GoogleContactsError("unavailable");}
@@ -72,7 +77,7 @@ export class GoogleContactsClient{
  private async readGroup(resource:string,maxMembers=0){
   if(!groupName.safeParse(resource).success)throw new GoogleContactsError("conflict");
   const group=this.parsed(groupSchema,await this.call(resource+"?maxMembers="+maxMembers+"&groupFields=name,groupType,memberCount"));
-  if(group.resourceName!==resource||group.name!==GOOGLE_LEAD_GROUP||group.groupType!=="USER_CONTACT_GROUP")throw new GoogleContactsError("conflict");return group;
+  if(group.resourceName!==resource||group.name!==this.managedGroupName||group.groupType!=="USER_CONTACT_GROUP")throw new GoogleContactsError("conflict");return group;
  }
  /** Exact group only. More than 200 members or a changed snapshot is not a
   * partial import. No unrelated address-book contact becomes a CRM lead. */
@@ -94,23 +99,24 @@ export class GoogleContactsClient{
   if(normalizePhone(phone)!==phone)throw new GoogleContactsError("conflict");
   const query=new URLSearchParams({query:"",pageSize:"30",readMask:FIELDS,sources:"READ_SOURCE_TYPE_CONTACT"});await this.call("people:searchContacts?"+query);
   query.set("query",phone);const response=this.parsed(z.object({results:z.array(z.object({person:personSchema})).max(30).default([])}),await this.call("people:searchContacts?"+query));
-  const contacts=response.results.map(r=>r.person).filter(p=>hasPhone(p,phone));
+  const contacts=response.results.map(r=>r.person).filter(p=>this.phoneMatches(p,phone));
   if(new Set(contacts.map(c=>c.resourceName)).size!==contacts.length||response.results.length===30)throw new GoogleContactsError("bounded_limit");
   return {state:contacts.length===1?"existing":contacts.length>1?"ambiguous":"absence_unverified",contacts};
  }
  /** Add only the exact lead label. Read before/after; preserve name and every
   * other label. Idempotent membership write, not a new contact/message. */
- async labelExisting(groupResource:string,personResource:string,phone:string):Promise<{state:"applied";resourceName:string;displayNameConflict:false;replayed:boolean}>{
+ async labelExisting(groupResource:string,personResource:string,phone:string,checkCurrent?:()=>Promise<void>):Promise<{state:"applied";resourceName:string;displayNameConflict:false;replayed:boolean}>{
   const previous=this.writes;let release!:()=>void;this.writes=new Promise<void>(resolve=>{release=resolve;});await previous;
-  try{return await this.addLabel(groupResource,personResource,phone);}finally{release();}
+  try{return await this.addLabel(groupResource,personResource,phone,checkCurrent);}finally{release();}
  }
- private async addLabel(groupResource:string,personResource:string,phone:string):Promise<{state:"applied";resourceName:string;displayNameConflict:false;replayed:boolean}>{
+ private async addLabel(groupResource:string,personResource:string,phone:string,checkCurrent?:()=>Promise<void>):Promise<{state:"applied";resourceName:string;displayNameConflict:false;replayed:boolean}>{
   if(normalizePhone(phone)!==phone)throw new GoogleContactsError("conflict");await this.readGroup(groupResource);
-  const before=await this.readPerson(personResource);if(!hasPhone(before,phone))throw new GoogleContactsError("conflict");const replayed=member(before,groupResource);
+  const before=await this.readPerson(personResource);if(!this.phoneMatches(before,phone))throw new GoogleContactsError("conflict");const replayed=member(before,groupResource);
+  await checkCurrent?.();
   if(!replayed){const response=this.parsed(z.object({notFoundResourceNames:z.array(personName).default([]),canNotRemoveLastContactGroupResourceNames:z.array(personName).default([])}),
     await this.call(groupResource+"/members:modify",{method:"POST",body:JSON.stringify({resourceNamesToAdd:[personResource]})}));
    if(response.notFoundResourceNames.length||response.canNotRemoveLastContactGroupResourceNames.length)throw new GoogleContactsError("readback_unverified");}
-  const after=await this.readPerson(personResource);if(!hasPhone(after,phone)||!member(after,groupResource)||JSON.stringify(display(after))!==JSON.stringify(display(before))||
+  const after=await this.readPerson(personResource);if(!this.phoneMatches(after,phone)||!member(after,groupResource)||JSON.stringify(display(after))!==JSON.stringify(display(before))||
    before.memberships.some(m=>m.contactGroupMembership&&!member(after,m.contactGroupMembership.contactGroupResourceName)))throw new GoogleContactsError("readback_unverified");
   await this.readGroup(groupResource);return {state:"applied",resourceName:personResource,displayNameConflict:false,replayed};
  }

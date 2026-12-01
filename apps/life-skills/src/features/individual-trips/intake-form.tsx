@@ -6,13 +6,14 @@ import {upcomingSundayDates} from './config.ts';
 import type {IndividualTripIntake, IndividualTripClaim} from './intake-contract.ts';
 import {Check, ChildFields, Field, SaveForm, get, list, readChild, yes, type Translate} from './family-fields.tsx';
 import styles from './workspace.module.css';
+import {FishingSmsOption} from '../fishing-sms/public-option.tsx';
 
 type FormProps = {t:Translate; disabled:boolean; onError:(error:unknown)=>void};
 type ChildRow = {id:string; age:number; dates:string[]};
 export type PendingIntakes = {revision:number; drafts:{operationId:string;intake:IndividualTripIntake}[]};
 
-export function TripIntakeForm({t,locale,disabled,onError,onSubmit}:FormProps & {
-  locale:'en'|'he'; onSubmit:(email:string,intake:IndividualTripIntake)=>Promise<void>;
+export function TripIntakeForm({t,locale,disabled,onError,onSubmit,smsNumber}:FormProps & {
+  locale:'en'|'he'; smsNumber?:string | undefined; onSubmit:(email:string,intake:IndividualTripIntake)=>Promise<void>;
 }) {
   const emptyChild = ():ChildRow=>({id:crypto.randomUUID(),age:0,dates:[]});
   const [children,setChildren] = useState<ChildRow[]>(()=>[emptyChild()]);
@@ -35,6 +36,7 @@ export function TripIntakeForm({t,locale,disabled,onError,onSubmit}:FormProps & 
     await onSubmit(get(form,'email'),intake);
   }
   return <section id="family-registration" className={styles.card}>
+    {smsNumber && <FishingSmsOption phone={smsNumber} locale={locale}/>}
     <SaveForm disabled={disabled} onError={onError} label={t('Save registration and email me a link','שמירת ההרשמה וקבלת קישור בדוא״ל')} onSave={save}>
       <p className={styles.hint}>{t('Full-Day Fishing Trip: about six fishing hours and eight hours overall, with bait, rod use and transportation. $150 for the first child and $100 for the second child from the same household on that trip. Registration and date requests are free; you review an actual offer before purchase.', 'טיול דיג ליום שלם: כשש שעות דיג וכשמונה שעות בסך הכול, כולל פיתיון, חכות לשימוש והסעה. 150 דולר לילד הראשון ו־100 דולר לילד השני מאותו משק בית באותו טיול. ההרשמה ובקשות התאריכים בחינם; לפני רכישה תוצג הצעה ממשית.')}</p>
       <h2>{t('Parent or guardian','פרטי ההורה או האפוטרופוס')}</h2>

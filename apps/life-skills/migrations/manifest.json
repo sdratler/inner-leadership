@@ -298,5 +298,9 @@
   {
     "name": "0155_ls_fishing_recognition.sql",
     "sha256": "d5ea260669cbfd4b42f8203201b7ebfe234ff66142827a3985b12abafb2eea13"
+  },
+  {
+    "name": "0156_ls_fishing_sms.sql",
+    "sha256": "bb5b05169bd4b1d54f4214ff3fdbda02a296d2fd6ffec7b693a5ca0fdc5a3d50"
   }
 ]

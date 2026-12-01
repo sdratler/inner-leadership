@@ -7,7 +7,7 @@ import {expect,it} from 'vitest';
 import {requirePgliteMemoryEnvironment} from '../fixtures/pglite-memory-environment.ts';
 import {migrate} from '../../src/db/migration-runner.ts';
 import {releaseTripTables,tripDigest,tripReleaseCatalog,tripReleaseProof,type TripReleaseClient,type TripReleaseProof,
-  FISHING_RECOGNITION_CATALOG_SHA256,INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256,INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256} from '../../src/db/individual-trip-release.ts';
+  FISHING_SMS_CATALOG_SHA256,FISHING_RECOGNITION_CATALOG_SHA256,INDIVIDUAL_TRIP_PRE_INTAKE_CATALOG_SHA256,INDIVIDUAL_TRIP_INTAKE_CATALOG_SHA256} from '../../src/db/individual-trip-release.ts';
 import type {AppliedMigration} from '../../src/db/migration-plan.ts';
 import {INDIVIDUAL_TRIP_INTAKE_MIGRATION} from '../../src/db/individual-trip-migration.ts';
 
@@ -137,5 +137,20 @@ it.each(['complete','selective'] as const)('restores a fresh %s predecessor, rol
     expect(await tripReleaseCatalog(client(db),'before-recognition')).toEqual(afterCatalog);
     expect(await originalRows(db)).toEqual(beforeRows);
     for(const table of ['pending_intakes','recovery_requests'])expect((await db.query<{n:number}>(`SELECT count(*)::integer AS n FROM ls_individual_trips.${table}`)).rows[0]?.n).toBe(1);
+    const smsPriorLedger=await ledger(db), smsPriorHash=tripDigest(JSON.stringify(smsPriorLedger));
+    const smsCatalog=await trialCatalog(db,75);
+    expect(smsCatalog).toEqual({tables:18,sha256:FISHING_SMS_CATALOG_SHA256});
+    const smsProof=tripReleaseProof.parse({...recognitionProof,migrationSha256:files[75]!.checksum,restore:{
+      ...recognitionProof.restore,beforeLedgerSha256:smsPriorHash,rollbackLedgerSha256:smsPriorHash,beforeCatalogSha256:recognized.sha256,
+      rollbackCatalogSha256:recognized.sha256,afterCatalogSha256:smsCatalog.sha256}});
+    await expect(runRelease(db,smsProof,false)).rejects.toThrow('TRIP_RELEASE_SCHEMA_PENDING');
+    await db.exec('BEGIN; CREATE TABLE ls_individual_trips.sms_inquiries(synthetic integer)');
+    await expect(releaseTripTables(client(db),files,smsProof,true)).rejects.toThrow('TRIP_RELEASE_CATALOG_MISMATCH');
+    await db.exec('ROLLBACK');
+    expect(await ledger(db)).toEqual(smsPriorLedger);
+    expect((await runRelease(db,smsProof)).applied).toBe(1);
+    expect((await runRelease(db,smsProof,false)).applied).toBe(0);
+    expect(await tripReleaseCatalog(client(db),'before-sms')).toEqual(recognized);
+    expect(await originalRows(db)).toEqual(beforeRows);
   }finally{await db.close();}
 },120000);

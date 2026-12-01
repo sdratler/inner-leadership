@@ -1,6 +1,6 @@
 import {expect,test,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {GoogleContactsClient,googleContactsConfig,GOOGLE_LEAD_GROUP} from "../../../src/features/contact-ops/server/google-contacts.ts";
+import {GoogleContactsClient,googleContactsConfig,GOOGLE_LEAD_GROUP,hasInternationalContactPhone} from "../../../src/features/contact-ops/server/google-contacts.ts";
 const config={clientId:"synthetic-client",clientSecret:"synthetic-secret",refreshToken:"synthetic-owner-refresh",
  ownerEmail:"owner@example.invalid",ownerSubject:"123456789012345678901"};
 const contacts="https://www.googleapis.com/auth/contacts",email="https://www.googleapis.com/auth/userinfo.email",phone="+15550002001",group="contactGroups/syntheticLead";
@@ -8,14 +8,14 @@ const person=(resource="people/synthetic1",groups=["contactGroups/unrelated"])=>
  phoneNumbers:[{value:phone}],memberships:groups.map(contactGroupResourceName=>({contactGroupMembership:{contactGroupResourceName}}))});
 const groupValue=(members:string[]=[],etag="synthetic-g1")=>({resourceName:group,etag,name:GOOGLE_LEAD_GROUP,groupType:"USER_CONTACT_GROUP",memberCount:members.length,memberResourceNames:members});
 const json=(body:unknown,status=200)=>Response.json(body,{status});
-function fixture(handler:(path:string,init:RequestInit)=>Response|Promise<Response>,grantScope=contacts+" "+email,owner:unknown={id:config.ownerSubject,email:config.ownerEmail,verified_email:true}){
+function fixture(handler:(path:string,init:RequestInit)=>Response|Promise<Response>,grantScope=contacts+" "+email,owner:unknown={id:config.ownerSubject,email:config.ownerEmail,verified_email:true},managedGroup=GOOGLE_LEAD_GROUP){
  const calls:{url:URL;init:RequestInit}[]=[];
  const fetcher=vi.fn(async(url:RequestInfo|URL,init:RequestInit={})=>{const u=new URL(String(url));calls.push({url:u,init});
   if(u.hostname==="oauth2.googleapis.com")return json({access_token:"synthetic-access",scope:grantScope,expires_in:3600});
   if(u.hostname==="www.googleapis.com")return json(owner);
   expect(u.hostname).toBe("people.googleapis.com");return handler(u.pathname+u.search,init);
  }) as unknown as typeof fetch;
- return {client:new GoogleContactsClient(config,fetcher),calls};
+ return {client:new GoogleContactsClient(config,fetcher,Date.now,managedGroup),calls};
 }
 test("Contacts default OFF and missing dedicated grant never borrow Office refresh authority",()=>{
  expect(googleContactsConfig({LS_AUTH_GOOGLE_REFRESH_TOKEN:"synthetic-office"})).toBeNull();
@@ -61,6 +61,23 @@ test.each(["wrong-phone","name-changed","label-missing","other-label-lost","not-
    ...(mode==="wrong-phone"?{phoneNumbers:[{value:"+15550002002"}]}:mutated&&mode==="name-changed"?{names:[{displayName:"Concurrent synthetic edit"}]}:{})});
  });await expect(f.client.labelExisting(group,"people/synthetic1",phone)).rejects.toThrow("GOOGLE_CONTACTS_");
  if(mode==="system-group"||mode==="wrong-phone")expect(mutated).toBe(false);
+});
+test("custom-group membership verifies the pinned label and a current decision after reads and before any write",async()=>{
+ const label="Fishing Academy – SMS";let currentGroup=GOOGLE_LEAD_GROUP;
+ const f=fixture(path=>path.startsWith("/v1/contactGroups/")?json({...groupValue(),name:currentGroup}):json(person()),undefined,undefined,label);
+ const check=vi.fn().mockRejectedValue(Error("STOP"));
+ await expect(f.client.labelExisting(group,"people/synthetic1",phone,check)).rejects.toThrow("GOOGLE_CONTACTS_CONFLICT");
+ expect(check).not.toHaveBeenCalled();
+ currentGroup=label;
+ await expect(f.client.labelExisting(group,"people/synthetic1",phone,check)).rejects.toThrow("STOP");
+ expect(check).toHaveBeenCalledTimes(1);
+ expect(f.calls.some(c=>c.url.pathname.endsWith("members:modify"))).toBe(false);
+});
+test("exact international match never guesses a missing country code from a local contact number",()=>{
+ const raw={...person(),phoneNumbers:[{value:"050-5555555"}]};
+ expect(hasInternationalContactPhone(raw,"+972505555555")).toBe(false);
+ expect(hasInternationalContactPhone({...raw,phoneNumbers:[{value:"050-5555555",canonicalForm:"+972505555555"}]},"+972505555555")).toBe(true);
+ expect(hasInternationalContactPhone({...raw,phoneNumbers:[{value:"+1 (202) 555-0100"}]},"+12025550100")).toBe(true);
 });
 test("concurrent requests serialize the same client membership boundary; failed attempt releases the queue",async()=>{
  let applied=false,mutations=0,fail=true;const f=fixture(async path=>{

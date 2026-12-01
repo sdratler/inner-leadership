@@ -65,7 +65,7 @@ function Status({ value, t }: { value: string; t: Translate }) {
 
 const OwnerCatalogue = dynamic(() => import('./owner-catalogue.tsx'));
 
-export function IndividualTripsWorkspace({ locale, mode, recognition, seasonalOwnerPanel }: { locale: Locale; mode: 'parent' | 'owner'; recognition?: ReactElement<{childId?:string;departureId?:string}>; seasonalOwnerPanel?: boolean }) {
+export function IndividualTripsWorkspace({ locale, mode, recognition, seasonalOwnerPanel, smsNumber, smsInbox }: { locale: Locale; mode: 'parent' | 'owner'; recognition?: ReactElement<{childId?:string;departureId?:string}>; seasonalOwnerPanel?: boolean; smsNumber?: string | undefined; smsInbox?: ReactElement | null }) {
   const t: Translate = (en, he) => locale === 'he' ? he : en;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [access, setAccess] = useState<'loading' | 'ready' | 'anonymous' | 'join' | 'unavailable' | 'wrong_role'>('loading');
@@ -338,7 +338,7 @@ export function IndividualTripsWorkspace({ locale, mode, recognition, seasonalOw
           <p>{t('Your form was received. Check your email for a link to continue. If you already have a Fishing Academy password, you can also sign in below to review your form.','הטופס התקבל. בדקו בדוא״ל אם הגיע קישור להמשך. אם כבר יש לכם סיסמה לאקדמיה לדיג, אפשר גם להיכנס מכאן ולבדוק את הטופס.')}</p>
           <p>{t('Check your spam folder too. If the link has expired or the email is missing, request a new link.','בדקו גם בדואר הזבל. אם הקישור פג או שלא קיבלתם הודעה, בקשו קישור חדש.')}</p>
           <div className={styles.actions}><a href={resendHref} className={styles.primary}>{t('Resend link','שליחת קישור חדש')}</a><a href={authHref} className={styles.secondary}>{t('Sign in','כניסה')}</a></div>
-        </section> : <TripIntakeForm {...formProps} t={t} locale={locale} onSubmit={async (email,intake) => {
+        </section> : <TripIntakeForm {...formProps} t={t} locale={locale} smsNumber={smsNumber} onSubmit={async (email,intake) => {
           await transmit({url:'/api/individual-trips/register',preauth:true,body:{operationId:crypto.randomUUID(),displayName:intake.profile.guardianName,email,locale,adultConfirmed:true,intake}});
         }}/>}
       </>}
@@ -380,6 +380,7 @@ export function IndividualTripsWorkspace({ locale, mode, recognition, seasonalOw
         </>}
         {mode==='owner'&&<section className={styles.card}><h2>{t('Waiting list · no held place','רשימת המתנה · ללא מקום שמור')}</h2><p>{t('Keep waiting children separate from held, paid and confirmed places. Preparing a concrete offer moves that child out of the waiting count.','הפרידו ילדים בהמתנה ממקומות מוחזקים, ששולמו ואושרו. הכנת הצעה קונקרטית מוציאה את הילד ממניין הממתינים.')}</p><SaveForm {...formProps} label={t('Save waiting-list entry','שמירת רשומת המתנה')} onSave={form=>{const [householdId,childId]=get(form,'child').split('/');return command({type:'waitlist.save',householdId:householdId!,childId:childId!,departureId:get(form,'departureId'),status:'waiting',note:get(form,'note')});}}><div className={styles.grid}><Field label={t('Departure','יציאה')}><select name="departureId" required>{state.departures.map(item=><option value={item.id} key={item.id}>{item.title}</option>)}</select></Field><Field label={t('Household / child','משק בית / ילד')}><select name="child" required>{state.households.flatMap(family=>family.children.map(child=><option value={family.id+'/'+child.id} key={child.id}>{family.profile.guardianName} / {child.name}</option>))}</select></Field></div><Field label={t('Owner note','הערת מנהל')}><textarea name="note" maxLength={2000}/></Field></SaveForm><ul className={styles.cleanList}>{state.waitlist.map(item=><li className={styles.savedRequest} key={item.id}><span>{state.households.find(family=>family.id===item.householdId)?.children.find(child=>child.id===item.childId)?.name} · {state.departures.find(departure=>departure.id===item.departureId)?.title} · {item.status==='waiting'?t('Waiting','ממתין'):item.status==='offered'?t('Offer prepared','הוכנה הצעה'):t('Withdrawn','נמשך')}</span>{item.status==='waiting'&&<button className={styles.textButton} disabled={disabled} onClick={()=>void command({type:'waitlist.save',departureId:item.departureId,householdId:item.householdId,childId:item.childId,status:'withdrawn',note:item.note})}>{t('Remove from waiting list','הסרה מרשימת המתנה')}</button>}</li>)}</ul></section>}
         {mode==='owner'&&paymentsPanel}
+        {mode==='owner' && smsInbox}
         {mode==='owner'&&recognition&&<section className={styles.card} id="recognition"><h2>{t('Leadership & recognition','מנהיגות והכרה')}</h2>{recognition}</section>}
 
         {mode === 'owner' && <section className={styles.card} id="households"><h2>{t('Households & original requests', 'משקי בית ובקשות מקוריות')}</h2><p className={styles.hint}>{t('Keep original pickup choices and request order. A different hub is a new offer that needs the parent’s acceptance.', 'שמרו על העדפות האיסוף המקוריות וסדר הבקשות. נקודת איסוף אחרת היא הצעה חדשה שמחייבת הסכמת הורה.')}</p>

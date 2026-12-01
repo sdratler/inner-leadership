@@ -5,9 +5,12 @@ import { SESSION_COOKIE } from '../../../../lib/security/session.ts';
 import { individualTripsRuntime } from '../../../../features/individual-trips/runtime.ts';
 import { TripRecognitionPanel } from '../../../../features/fishing-recognition/panel.tsx';
 import { IndividualTripsWorkspace } from '../../../../features/individual-trips/workspace.tsx';
+import { FishingSmsInbox } from '../../../../features/fishing-sms/owner-inbox.tsx';
+import { FishingSmsStore } from '../../../../features/fishing-sms/store.ts';
+import { fishingSmsOwnerEnabled } from '../../../../features/fishing-sms/config.ts';
 export const dynamic='force-dynamic';
 export const metadata={title:'Fishing Academy — trip workspace',robots:{index:false,follow:false,nocache:true}};
-export default async function Page({params}:{params:Promise<{locale:string}>}){
+export default async function Page({params,searchParams}:{params:Promise<{locale:string}>;searchParams?:Promise<{smsPage?:string|string[]}>}){
  const {locale}=await params;if(!isLocale(locale))notFound();
  const runtime=await individualTripsRuntime().catch(()=>null);if(!runtime)notFound();
  const token=(await cookies()).get(SESSION_COOKIE)?.value;
@@ -16,5 +19,8 @@ export default async function Page({params}:{params:Promise<{locale:string}>}){
  if(!actor)redirect(`/${locale}/login?next=${encodeURIComponent(`/${locale}/trips/owner`)}`);
  if(actor.id!==runtime.config.ownerAccountId||actor.role!=='practitioner')notFound();
  try{await runtime.trips.read(actor);}catch{notFound();}
- return <IndividualTripsWorkspace locale={locale} mode="owner" seasonalOwnerPanel recognition={<TripRecognitionPanel locale={locale} mode="owner"/>}/>;
+ const smsPage=(await searchParams)?.smsPage;
+ const smsAvailable=fishingSmsOwnerEnabled();
+ const smsInbox=smsAvailable ? <FishingSmsInbox store={new FishingSmsStore(runtime.trips)} actor={actor} locale={locale} cursor={typeof smsPage==='string'?smsPage:undefined}/> : null;
+ return <IndividualTripsWorkspace locale={locale} mode="owner" seasonalOwnerPanel smsInbox={smsInbox} recognition={<TripRecognitionPanel locale={locale} mode="owner"/>}/>;
 }

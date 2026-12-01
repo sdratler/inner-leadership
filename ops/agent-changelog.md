@@ -1,5 +1,25 @@
 # Verified engineering changes
 
+## 2026-12-01 · Fishing text-message inquiries and private contact labels
+
+**JLFA-BEEPER-SMS-20261201-01.** Integration on `codex/fishing-beeper-sms-20261201` started from the deployed `cb762ef582cb6ff41fe4eb7197a9a0a259c81755`. The private [Website intake receipt](https://docs.google.com/document/d/1jw0shI2DSfUH9RpJc2WdeIqXwO1OYOUEiwuv3mdNngU/edit?tab=t.0#heading=h.z4hssm6qp321), [Architecture](https://docs.google.com/document/d/1h-bnQ94uxuTrs8BPeDg-1uwZFcQEONdmYccd9Inacgw/edit?tab=t.0#heading=h.j5ok8yxgp61w), [Continuation](https://docs.google.com/document/d/1q-GDEaL9JmmVfy1meQrGvu3V4H2XNJ4jp2b17ZrP6bE/edit?tab=t.5ucllbuab4bn#heading=h.ps9g9zy0q1uf) and [Delivery](https://docs.google.com/document/d/19Bm3Fw9toL1yaoATi3XtbITGK8GhxS6e64h6twEtEi4/edit?tab=t.0#heading=h.v2bnxngmur8y) record the channel change. Checked Fishing and mixed decisions, then wrote and read back the scoped Website, Product, Architecture, Continuation and Delivery clauses. The separate decisions register rejected the revision-guarded write. The private Website intake receipt preserves the correction.
+
+**Source revisions read before implementation.**
+
+- start `AHj4eMTp_oCsFZuJYNH5ZNHBxDzPc6tfEXB3Nb42NgG_aM8P-RTQ5o8mJ3RrEJXMTwXp51U-tVkONrZqkNuBZzcHxwKUm3noSgkZ8cU3jBg`
+- decision `AHj4eMRcezidr5vbIiHHCeVTedRheNiv3CHoI_2C9MBiNhoUeovQTMb7Q6LDiGeAP-__DsBGw74o3B8rYbodTP0DGgzg8dOuBbdv3_Iu1jw`
+- web `AHj4eMQlMWUd789J1hXEkYuQPYUpkrNTv9g9rFYm1dEPtW3KG7qLVNY7piubD0WcCKqYPidRCzvsNNgBLxjB6pdOJxVhkUYMG3Pxbudcr2g`
+- product `AHj4eMQji9u0uev3GNg5K1kJXxdZ_A5JDPPhAraCA6uYaw4jYfwlm2cDesFv4CCcCN4yjD9MKzY1L7BWuuz4ujXXo0yDbRDH9atAXtrZCZk`
+- arch `AHj4eMR-T1tzaLuyxda8p4_ObBsbNRJ3dME4quNJv5hGTZqHuCic9j3pX7-bbLShNba3_tBKwDqDUQg9mFbraqrrGRXnaZF6RWxRjL5FrsQ`
+- ui `AHj4eMR9t3kMOFOB95CkommdoKA1YCVeQnWpega5SrRGA5alIJNUs_bhnauZNajJfPIEnAhCTLMc5Nrh6hgeuViyg3BIDsbHak_eZNrKnBw`
+- cont `AHj4eMStb4LOWhHdCEveS_menCVAZTBZXQ6Kvv4WeCmTgeveYjihui93rJr7sxzFehWYyVh47N9VBmeo9W6SegdtJfYBy7KNgGeVZ4S5hqY`
+
+**Implemented in the candidate.** A verified receiving line can appear beside the existing English/Hebrew family form. The local Beeper worker binds to the configured SMS account and peer. A direct inbound FISHING request opens an encrypted inquiry in the existing Fishing owner workspace. Automated collection records adult confirmation, first contact name, area and possible dates. The owner handles Google Voice inquiries manually. Opt-out, duplicate events and ambiguous send outcomes have explicit handling. A private Google Contacts CSV and a separately configured, owner-initiated exact-match label use the current inquiry eligibility check. Family accounts, trip inventory and payments retain their existing creation paths.
+
+**Presentation and checks.** Parents need to read the keyword and phone number together and type them on another handset. Owners need to identify text inquiries and organize selected contacts privately. Live anonymous form baselines were captured in both languages at 320 and 1440 pixels. The isolated mounted form used a fictional number, working SMS URI and the existing styles. Keyboard and layout checks covered 320, 375, 390, 430, 1366 and 1440 pixels. Inspection found a line break inside the English phone number at 320 pixels. The candidate keeps the number and its focus ring together. The native release rehearsals included the checked schema, production SQL binder, isolated workspace, precise upgrade history, repeat operations and signed-in owner access. Synthetic Windows worker cases exercised a direct opt-in, STOP/START, one-shot replies, restart recovery and a changed chat binding. Browser images, including owner fixture images, stay in the private evidence folder.
+
+**Deployment and live state.** The user-scoped Claude MCP entry was registered. Beeper declined the local worker authorization, so the receiving account and SMS number remain unverified. The production database, worker schedule, linked phone address book and public SMS notice were not activated. Physical delivery, opt-out on the real line and any phone-label readback remain open. The existing WhatsApp contact cannot establish the SMS receiving number. See [Windows operation and pilot checks](../apps/life-skills/docs/runtime/fishing-sms-worker.md).
+
 ## 2026-11-30 · Fishing parent login and footer
 
 The Version 6 production baseline is `7e7ecced9f5345a3ab493f8ef96679e2581662c0`. The existing integrator consumed `FOOTER-LOGIN-01` at `433295a0e696ea7cd944362d303f5597b2220326` on `codex/fishing-footer-parent-login-20261130`. The accepted `ALIGNMENT-01 / CLARIFICATION-01` hero and existing published family/date form carry forward. `FORM-FIRST-02 / SEASONAL-FUNNELS-03` governs the later short lead form. Its exact fields, wording and seasonal commercial choices remain open.
