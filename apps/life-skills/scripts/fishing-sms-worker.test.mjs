@@ -12,7 +12,7 @@ const event=(text,at,chatId='parent')=>({accountId:config.accountId,chatId,phone
 function simulation(events, overrides={}) {
   const settings={...config,...overrides};
   const log={queries:[],incoming:[],send:[],finish:[],reserves:[]};
-  const pending=new Map(),active=new Set(),stopped=new Set(),handoff=new Set();
+  const pending=new Map(),active=new Set(),stopped=new Set();
   const beeper={
     accounts:async()=>[{...account,bridge:{type:settings.mode==='google-messages'?'gmessages':'googlevoice'}}],
     messages:async(criteria)=>{
@@ -32,8 +32,8 @@ function simulation(events, overrides={}) {
       const manual=settings.mode==='google-voice-manual';
       if(e.text==='STOP') {active.delete(e.chatId);stopped.add(e.chatId);}
       else if(e.text==='START') stopped.delete(e.chatId);
-      else if(e.text==='HELP' && !stopped.has(e.chatId)) {active.delete(e.chatId);handoff.add(e.chatId);}
-      else if(!manual && !stopped.has(e.chatId) && !handoff.has(e.chatId) && e.text==='FISHING') active.add(e.chatId);
+      else if(e.text==='HELP' && !stopped.has(e.chatId)) active.delete(e.chatId);
+      else if(!manual && !stopped.has(e.chatId) && e.text==='FISHING') active.add(e.chatId);
       for(const [id,p] of pending)if(p.chatId===e.chatId)pending.delete(id);
       const acknowledgeHelp=e.text==='HELP' && !stopped.has(e.chatId);
       const replyId=(!manual && (active.has(e.chatId) || acknowledgeHelp))?e.eventId:null;
@@ -106,6 +106,13 @@ test('one exact HELP search covers completed families without reading their conv
   assert.ok(log.queries.every(q=>!q.chatId));
   assert.deepEqual(log.incoming.map(e=>[e.chatId,e.text]),[['parent','HELP']]);
   assert.equal(log.send.length,1);
+});
+
+test('fresh FISHING resumes the automated questions without reading the intervening human exchange',async()=>{
+  const {args,log}=simulation([event('FISHING',1),event('HELP',2),event('personal follow-up',3),event('FISHING',4),event('YES',5)]);
+  await poll(args);
+  assert.deepEqual(log.incoming.map(e=>e.text),['FISHING','HELP','FISHING','YES']);
+  assert.deepEqual(log.queries.filter(q=>q.chatId).map(q=>[q.from-start,q.until-start]),[[1,2],[4,60_000]]);
 });
 
 test('HELP fails closed when a stale CRM leaves automated intake active',async()=>{
