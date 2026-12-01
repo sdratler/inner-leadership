@@ -1,5 +1,25 @@
 # Verified engineering changes
 
+## 2026-11-30 · Fishing parent login and footer
+
+The Version 6 production baseline is `7e7ecced9f5345a3ab493f8ef96679e2581662c0`. The existing integrator consumed `FOOTER-LOGIN-01` at `433295a0e696ea7cd944362d303f5597b2220326` on `codex/fishing-footer-parent-login-20261130`. The accepted `ALIGNMENT-01 / CLARIFICATION-01` hero and existing published family/date form carry forward. `FORM-FIRST-02 / SEASONAL-FUNNELS-03` governs the later short lead form. Its exact fields, wording and seasonal commercial choices remain open.
+
+**Presentation brief.** Returning parents need a visible same-language login on either Fishing homepage and on the trip landing. New families should reach today's form from ordinary sign-in before the email field. Use the existing header, typography and protected photography. Center the footer actions and contact on a shared axis, allow wrapping on narrow screens and keep long disclosures aligned to the reading direction. Inspect keyboard focus, menu dismissal, Hebrew layout and the 320px holdout. The localized parent-page title retains the existing private-page indexing controls.
+
+**Source revisions consumed.**
+
+- start AHj4eMTp_oCsFZuJYNH5ZNHBxDzPc6tfEXB3Nb42NgG_aM8P-RTQ5o8mJ3RrEJXMTwXp51U-tVkONrZqkNuBZzcHxwKUm3noSgkZ8cU3jBg
+- decision AHj4eMT8aqRFi064mPUXBwvfsSMWV3HGIZpIVeWgu3aRhAC31QIdFbdvtm9VVegmvzlptrLvQKxn8vkxqhaPRdhfMwibid1bRcXElxQDIYE
+- prod AHj4eMT8QzbjdKR0xVSBXDWeUaSEuR3EGoZEY2QmhczMpEv1XVIjt7u3gM67SsP8cUqCjz55EKg9AoIC4bEbszoPeLZUZg9mYExpUgoH8Lk
+- web AHj4eMTt2TYhMjTBGoC3Wa3_xOmUVucBqy4KGv9UHiAGQjrNP5_ZnaCQLlA_9uJE0DMLzqu8g5Ufs9CPmwv0wo3ZX5eZUQpRnMAYZN0Yl34
+- ui AHj4eMR9t3kMOFOB95CkommdoKA1YCVeQnWpega5SrRGA5alIJNUs_bhnauZNajJfPIEnAhCTLMc5Nrh6hgeuViyg3BIDsbHak_eZNrKnBw
+- arch AHj4eMR-T1tzaLuyxda8p4_ObBsbNRJ3dME4quNJv5hGTZqHuCic9j3pX7-bbLShNba3_tBKwDqDUQg9mFbraqrrGRXnaZF6RWxRjL5FrsQ
+- brand AHj4eMRTdScqtAUe_M2ZEpHvD06SdodUKx7HCAgnpRF3Ubyy1tah-oaRls7w3sriWqlIi0ntArdKk8nirs6lz_YfYLvtuBKdBqdXpRTbGwg
+- cont AHj4eMSFMAwhdhwszInVk11JtVcMczwX1WdWY67jUYvEcmCcPDc16e4v-AzV6Et_VOH8LO9_-DYKMEkpJc7t7HuuHGXPSr2MMlRhAYSgvBs
+- del AHj4eMTebWi7dcF1t-NPT4V6s_4MOulpe2GcjeB7wMyeSDRlz_Tc3e3aWKkd0gYrwWOuLszSJYiQ1HH_RvcOQzn4_j260CRB3IIeKuYATz0
+
+**Release evidence.** The [existing review and release record](https://github.com/sdratler/inner-leadership/pull/258) tracks exact-head review, tests, deployment and live readback separately.
+
 ## 2026-11-30 · Fishing Version 6 integration
 
 `JLFA-TRIP-CALENDAR-CREDITS-BRAINSTORM-20261127-01 / HANDOVER-01 / DASHBOARD-02 / TRIP-OFFER-03 / SEASONAL-PLAN-02 / AWARDS-01`.

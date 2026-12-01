@@ -4,7 +4,13 @@ import { individualTripsRuntime } from '../../../features/individual-trips/runti
 import { TripRecognitionPanel } from '../../../features/fishing-recognition/panel.tsx';
 import { IndividualTripsWorkspace } from '../../../features/individual-trips/workspace.tsx';
 export const dynamic='force-dynamic';
-export const metadata={title:'Fishing Academy — your family',robots:{index:false,follow:false,nocache:true}};
+export async function generateMetadata({params}: {params: Promise<{locale: string}>}) {
+  const {locale} = await params;
+  return {
+    title: locale === 'he' ? 'האקדמיה לדיג — המשפחה שלכם' : 'Fishing Academy — your family',
+    robots: {index: false, follow: false, nocache: true},
+  };
+}
 export default async function Page({params}:{params:Promise<{locale:string}>}){
  const {locale}=await params;if(!isLocale(locale))notFound();
  try{await individualTripsRuntime();}catch{notFound();}
