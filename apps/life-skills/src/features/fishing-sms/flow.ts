@@ -1,6 +1,6 @@
 import type { FishingSmsProgress } from './contract.ts';
 
-const firstPrompt = 'Fishing Academy trip interest for boys ages 9-17. Are you an adult parent/guardian? Reply YES to save your answers and allow texts about this inquiry. STOP to opt out.';
+const firstPrompt = 'Fishing Academy trips for boys ages 9-17. Adult parent/guardian? Reply YES to save your answers and receive texts about this inquiry. HELP for the owner. STOP to opt out.';
 const prompts: Record<FishingSmsProgress['phase'],string> = {
   adult: firstPrompt,
   name: 'What name should Fishing Academy use for you? Please reply with your name only.',
@@ -16,7 +16,7 @@ const cleanAnswer = (raw:string,max:number) => {
   return value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f-\u009f]/.test(value) ? value : null;
 };
 const newProgress = ():FishingSmsProgress => ({
-  phase:'adult', adultConfirmed:false, name:null, area:null, dates:null, stopped:false, resumeRequired:false,
+  phase:'adult', adultConfirmed:false, name:null, area:null, dates:null, stopped:false, resumeRequired:false, needsOwner:false,
 });
 export function smsKeyword(raw:string):string { return raw.trim().toUpperCase(); }
 export function isFishingSmsStop(raw:string):boolean { return stopWords.has(smsKeyword(raw)); }
@@ -31,19 +31,25 @@ export function stepFishingSms(previous:FishingSmsProgress|null, raw:string, man
     if (word!=='FISHING') return null;
     return manualOnly ? {progress:{...newProgress(),phase:'manual'},reply:null} : {progress:newProgress(),reply:firstPrompt};
   }
-  if (isFishingSmsStop(raw)) return {progress:{...previous,stopped:true,resumeRequired:true},reply:null};
+  if (isFishingSmsStop(raw)) return {progress:{...previous,stopped:true,resumeRequired:true,needsOwner:false},reply:null};
   if (previous.stopped) {
     if (word!=='START') return null;
     return {progress:{...previous,stopped:false,resumeRequired:true},reply:manualOnly?null:'To continue your Fishing Academy inquiry, reply FISHING. STOP to opt out.'};
   }
+  if (word==='HELP') {
+    if (previous.resumeRequired || previous.needsOwner || previous.phase==='declined') return null;
+    const progress={...previous,needsOwner:true};
+    const reply=manualOnly || previous.phase==='manual' ? null :
+      'Your request for a personal reply is saved for the Fishing Academy owner. Text FISHING to return to your inquiry, or STOP to opt out.';
+    return {progress,reply};
+  }
   if (manualOnly) return word==='FISHING' ? {progress:{...previous,phase:'manual',resumeRequired:false},reply:null} : null;
   if (previous.phase==='manual') return word==='FISHING' ? {progress:newProgress(),reply:firstPrompt} : null;
-  if (word==='HELP') return {progress:previous,reply:'Fishing Academy trip interest. Reply FISHING for the current question or STOP to stop texts. No account or smartphone is needed.'};
   if (word==='FISHING') {
-    const progress=previous.phase==='declined' ? newProgress() : {...previous,resumeRequired:false};
+    const progress=previous.phase==='declined' ? newProgress() : {...previous,resumeRequired:false,needsOwner:false};
     return {progress,reply:prompts[progress.phase]};
   }
-  if (previous.resumeRequired || word==='START' || previous.phase==='complete' || previous.phase==='declined') return null;
+  if (previous.resumeRequired || previous.needsOwner || word==='START' || previous.phase==='complete' || previous.phase==='declined') return null;
   let progress: FishingSmsProgress;
   switch (previous.phase) {
     case 'adult':

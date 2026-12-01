@@ -24,7 +24,7 @@ beforeEach(()=>{
   actor.mockReset().mockResolvedValue(owner);limits.consume.mockReset().mockResolvedValue({count:1,retryAfterMs:0});
   vi.spyOn(FishingSmsStore.prototype,'list').mockResolvedValue({nextCursor:null,leads:[{
     id:'00000000-0000-4100-8100-000000000001',phone,name:'Synthetic contact',phase:'complete',adultConfirmed:true,
-    area:null,dates:null,stopped:false,canReply:true,createdAt:'',updatedAt:''}]});
+    area:null,dates:null,needsOwner:false,stopped:false,canReply:true,createdAt:'',updatedAt:''}]});
   vi.spyOn(FishingSmsStore.prototype,'replyablePhones').mockResolvedValue(new Set([phone]));
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();});

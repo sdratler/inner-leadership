@@ -23,7 +23,7 @@ For Google Voice use `-Mode google-voice-manual`. Set the Fishing Railway servic
 
 1. Run `& $worker -Action Check`. It checks the local account/line and the authenticated Fishing endpoint without searching messages.
 2. Have an independent, consenting tester send exactly `FISHING` via carrier SMS to the verified number. Inspect the receiving phone and run `& $worker -Action Once`. For Google Messages, observe the reply on the tester's actual phone. Continue with the prompted answers, polling between steps, then verify the same inquiry in the Fishing owner workspace. For Google Voice, verify the owner's manual inquiry. Record redacted times, transport and outcome in the existing private task.
-3. Send `STOP` from that phone, run another pass and verify suppression in the owner workspace. A subsequent text must cause no automated reply. To test resubscription, send `START` and then `FISHING`. Confirm the site's email and WhatsApp intake still work independently.
+3. Have the tester text `HELP` and run another pass. Confirm the inquiry appears for personal follow-up, the Google Messages tester receives the acknowledgment, and the automated questions pause. The owner handles the family's conversation directly. Send `STOP` from that phone, run another pass and verify suppression in the owner workspace. A subsequent text must cause no automated reply. To test resubscription, send `START` and then `FISHING`. Confirm the site's email and WhatsApp intake still work independently.
 4. After the real line test succeeds, set `LS_FISHING_SMS_VERIFIED_PHONE` and `LS_FISHING_SMS_VERIFIED_ACCOUNT` to the tested values and `LS_FISHING_SMS_FORM_PUBLISHED=true`. Recheck the anonymous English and Hebrew forms and the displayed number.
 
 ## Operate the worker
@@ -32,11 +32,13 @@ For Google Voice use `-Mode google-voice-manual`. Set the Fishing Railway servic
 
 The computer must stay awake and connected, the user session signed in, and both Beeper and the receiving phone connected. If the computer was offline, the worker resumes at the last completed checkpoint. Beeper's local history depends on its index and may backfill late. The worker accepts visible indexed events from the checkpoint with a two-minute overlap. Compare a known handset receipt with the owner workspace if a reply is missing. Inspect `worker-health.json` in the private directory for the time, counts or failure code. An accepted Beeper send means the desktop queued it. Confirm delivery using the independent handset. Review unknown outcomes manually before any further contact.
 
-The worker searches only the bound account's direct incoming messages for the exact enrollment and opt-out/in words. Conversation reads begin at a locally observed opt-in and require an active CRM inquiry. After replacing this computer, an existing parent can text `FISHING` again to resume collection. Previously known opt-outs reach the CRM by exact keyword even on a replacement worker. Private message bodies, bearer tokens and family phone numbers do not appear in worker-health output.
+The worker searches the bound account's direct incoming messages for exact enrollment, opt-out and handoff keywords. Conversation reads begin at a locally observed opt-in and require an active CRM inquiry. A family can text `HELP` during or after its inquiry to request personal follow-up. Automated collection stops at that message. The worker ignores HELP from someone who has never texted FISHING to this setup. After replacing this computer, an existing parent can text `FISHING` again to establish the local binding. Previously known opt-outs reach the CRM by exact keyword even on a replacement worker. Private message bodies, bearer tokens and family phone numbers do not appear in worker-health output.
 
 Run the provider-free worker tests at any time with `node --test apps/life-skills/scripts/fishing-sms-worker.test.mjs`.
 
 ## Group contacts on the owner's phone
+
+A parent who has started an inquiry can text `HELP` to ask the owner for a personal reply. Look for the request in **Text-message inquiries** and reply privately from the verified receiving line. The automated questions pause until the parent texts `FISHING` again.
 
 After a parent completes the text inquiry, the owner can export selected eligible contacts from the private trip workspace. Importing that CSV in the Google Contacts account synced to the phone applies the private **Fishing Academy – SMS** label. The export identifies a contact preference. Check the current inquiry before following up, since an imported file cannot reflect a later STOP.
 

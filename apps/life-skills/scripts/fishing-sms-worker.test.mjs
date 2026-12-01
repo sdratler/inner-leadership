@@ -12,7 +12,7 @@ const event=(text,at,chatId='parent')=>({accountId:config.accountId,chatId,phone
 function simulation(events, overrides={}) {
   const settings={...config,...overrides};
   const log={queries:[],incoming:[],send:[],finish:[],reserves:[]};
-  const pending=new Map(),active=new Set(),stopped=new Set();
+  const pending=new Map(),active=new Set(),stopped=new Set(),handoff=new Set();
   const beeper={
     accounts:async()=>[{...account,bridge:{type:settings.mode==='google-messages'?'gmessages':'googlevoice'}}],
     messages:async(criteria)=>{
@@ -32,9 +32,11 @@ function simulation(events, overrides={}) {
       const manual=settings.mode==='google-voice-manual';
       if(e.text==='STOP') {active.delete(e.chatId);stopped.add(e.chatId);}
       else if(e.text==='START') stopped.delete(e.chatId);
-      else if(!manual && !stopped.has(e.chatId) && e.text==='FISHING') active.add(e.chatId);
+      else if(e.text==='HELP' && !stopped.has(e.chatId)) {active.delete(e.chatId);handoff.add(e.chatId);}
+      else if(!manual && !stopped.has(e.chatId) && !handoff.has(e.chatId) && e.text==='FISHING') active.add(e.chatId);
       for(const [id,p] of pending)if(p.chatId===e.chatId)pending.delete(id);
-      const replyId=(active.has(e.chatId) && !manual)?e.eventId:null;
+      const acknowledgeHelp=e.text==='HELP' && !stopped.has(e.chatId);
+      const replyId=(!manual && (active.has(e.chatId) || acknowledgeHelp))?e.eventId:null;
       if(replyId) pending.set(replyId,{accountId:e.accountId,chatId:e.chatId,phone:e.phone,text:'prompt '+replyId});
       return {active:active.has(e.chatId),replyId};
     }
@@ -80,6 +82,44 @@ test('STOP cancels an unsent backlog and only a prior participant may send START
   assert.deepEqual(log.incoming.filter(e=>e.chatId==='parent').map(e=>e.text),['FISHING','YES','STOP']);
   assert.deepEqual(log.send,[]);
   assert.ok(!log.queries.some(q=>q.chatId==='other'||q.chatId==='unknown'));
+});
+
+test('HELP pauses at the handoff in the same poll and defers to the CRM acknowledgment',async()=>{
+  const {args,log}=simulation([event('HELP',1,'stranger'),event('can you help?',2,'other'),
+    event('HELP',3),event('FISHING',4),event('YES',5),event('HELP',6),event('private note for owner',7)]);
+  await poll(args);
+  assert.deepEqual(log.incoming.map(e=>e.text),['FISHING','YES','HELP']);
+  assert.deepEqual(log.queries.filter(q=>q.chatId).map(q=>[q.chatId,q.from-start,q.until-start]),[['parent',4,6]]);
+  assert.deepEqual(log.send,[{chatId:'parent',text:'prompt id-6',peer:phone}]);
+  await poll({...args,now:start+61_000});
+  assert.equal(log.send.length,1);
+  assert.equal(log.incoming.length,3);
+});
+
+test('one exact HELP search covers completed families without reading their conversations',async()=>{
+  const {args,log}=simulation([event('HELP',9),event('my private follow-up',10),event('HELP',11,'unknown')]);
+  for(const chatId of ['parent','another-completed']){
+    args.state.known.push({chatId,phone,firstAt:new Date(start+2).toISOString()});
+  }
+  await poll(args);
+  assert.equal(log.queries.filter(q=>q.query==='HELP').length,1);
+  assert.ok(log.queries.every(q=>!q.chatId));
+  assert.deepEqual(log.incoming.map(e=>[e.chatId,e.text]),[['parent','HELP']]);
+  assert.equal(log.send.length,1);
+});
+
+test('HELP fails closed when a stale CRM leaves automated intake active',async()=>{
+  const {args,log}=simulation([event('FISHING',1),event('HELP',2),event('after handoff',3)]);
+  const post=args.post;
+  args.post=async(action,fields)=>{
+    const result=await post(action,fields);
+    if(action==='ingest' && fields.event.text==='HELP') return {...result,active:true};
+    return result;
+  };
+  await assert.rejects(poll(args),/FISHING_HANDOFF_NOT_PAUSED/);
+  assert.equal(args.state.checkpoint,config.startAt);
+  assert.deepEqual(log.incoming.map(e=>e.text),['FISHING','HELP']);
+  assert.deepEqual(log.send,[]);
 });
 
 test('a replacement worker forwards a completed CRM participant’s exact STOP without reading that chat or binding it locally',async()=>{

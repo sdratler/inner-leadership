@@ -12,7 +12,7 @@ vi.mock('server-only',()=>({}));
 const actor={} as Actor, contactId='00000000-0000-4100-8100-000000000001';
 const phone='+12025550100',cursor='00000000-0000-4100-8100-000000000002';
 function lead(overrides: Partial<FishingSmsLead>={}): FishingSmsLead {
-  return {id:contactId,phone,name:'Synthetic',adultConfirmed:true,phase:'complete',area:null,dates:null,stopped:false,canReply:true,
+  return {id:contactId,phone,name:'Synthetic',adultConfirmed:true,phase:'complete',area:null,dates:null,needsOwner:false,stopped:false,canReply:true,
     createdAt:'2026-12-01', updatedAt:'2026-12-01',...overrides};
 }
 function setup(leads=[lead()]) {

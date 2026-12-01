@@ -7,6 +7,8 @@ import {IndividualTripStore} from '../../src/features/individual-trips/store.ts'
 import {afterAll,beforeAll,expect,it,vi} from 'vitest';
 vi.mock('server-only',()=>({}));
 import {tripDatabase} from '../fixtures/individual-trips-database.ts';
+import {seal} from '../../src/features/identity/crypto.ts';
+import {FISHING_SMS_VERSION} from '../../src/features/fishing-sms/contract.ts';
 import {FishingSmsStore} from '../../src/features/fishing-sms/store.ts';
 import type {FishingSmsInbound} from '../../src/features/fishing-sms/contract.ts';
 
@@ -92,6 +94,60 @@ it('honors an out-of-order STOP, suppresses reserved prompts before release, and
   const decline=await store.ingest(event('NO',number));
   expect(decline.active).toBe(false);
   expect(await store.canReplyToPhone(fixture.owner.actor,number)).toBe(false);
+});
+it('pauses at HELP, preserves a previous-format inquiry, and shows the owner a request for a personal reply',async()=>{
+  const number='+12025550106', lead=async()=> (await store.list(fixture.owner.actor)).leads.find(l=>l.phone===number);
+  expect(await store.ingest(event('HELP',number))).toEqual({replyId:null,active:false});
+  expect(await lead()).toBeUndefined();
+  const first=await store.ingest(event('FISHING',number));
+  expect((await store.reserveReply(first.replyId!,bridge))?.text).toContain('HELP for the owner');
+  await store.ingest(event('YES',number));
+  await store.ingest(event('Synthetic Contact',number));
+  const current=await lead();
+  const previous={phase:'area',adultConfirmed:true,name:'Synthetic Contact',area:null,dates:null,stopped:false,resumeRequired:false};
+  const aad=[FISHING_SMS_VERSION,fixture.workspace,current!.id,'progress'].join('/');
+  await fixture.db.query('UPDATE ls_individual_trips.sms_inquiries SET progress_ciphertext=$1 WHERE id=$2',[
+    seal(JSON.stringify(previous),aad,fixture.config.keyring),current!.id,
+  ]);
+  expect((await lead())?.needsOwner).toBe(false);
+  const request=event('HELP',number), help=await store.ingest(request);
+  expect(help.active).toBe(false);
+  expect(await store.ingest(request)).toEqual(help);
+  expect(await store.ingest(event('HELP',number))).toEqual({replyId:null,active:false});
+  expect((await store.reserveReply(help.replyId!,bridge))?.text).toMatch(/personal reply.*owner.*FISHING.*STOP/);
+  expect(await lead()).toMatchObject({phase:'area',needsOwner:true,adultConfirmed:true,canReply:false});
+  expect((await store.activeChats(bridge)).chats.some(c=>c.phone===number)).toBe(false);
+  expect(await store.ingest(event('unrelated personal conversation',number))).toEqual({replyId:null,active:false});
+  expect((await lead())?.area).toBeNull();
+  const resumed=await store.ingest(event('FISHING',number));
+  expect(resumed.active).toBe(true);
+  expect((await store.reserveReply(resumed.replyId!,bridge))?.text).toContain('pickup area');
+  expect(await lead()).toMatchObject({needsOwner:false,name:'Synthetic Contact'});
+  await store.ingest(event('Harbor',number));
+  await store.ingest(event('DONE',number));
+  const completeHelp=await store.ingest(event('HELP',number));
+  expect(await lead()).toMatchObject({phase:'complete',needsOwner:true,area:'Harbor',canReply:true});
+  await store.ingest(event('STOP',number));
+  expect(await store.reserveReply(completeHelp.replyId!,bridge)).toBeNull();
+  expect(await lead()).toMatchObject({stopped:true,needsOwner:false,canReply:false});
+  expect(await store.ingest(event('HELP',number))).toEqual({replyId:null,active:false});
+  await store.ingest(event('START',number));
+  expect(await store.ingest(event('HELP',number))).toEqual({replyId:null,active:false});
+});
+it('keeps human help separate from adult consent, declined inquiries and manual-only intake',async()=>{
+  const number='+12025550107', lead=async()=> (await store.list(fixture.owner.actor)).leads.find(l=>l.phone===number);
+  await store.ingest(event('FISHING',number));
+  expect((await store.ingest(event('HELP',number))).active).toBe(false);
+  expect(await lead()).toMatchObject({phase:'adult',needsOwner:true,adultConfirmed:false,canReply:false});
+  await store.ingest(event('FISHING',number));
+  await store.ingest(event('NO',number));
+  expect(await store.ingest(event('HELP',number))).toEqual({replyId:null,active:false});
+  expect(await lead()).toMatchObject({phase:'declined',needsOwner:false,canReply:false});
+  const manual='+12025550108', options={manualOnly:true};
+  await store.ingest(event('FISHING',manual),options);
+  for(const text of ['HELP','will you speak to me?','FISHING'])
+    expect(await store.ingest(event(text,manual),options)).toEqual({replyId:null,active:false});
+  expect((await store.list(fixture.owner.actor)).leads.find(l=>l.phone===manual)).toMatchObject({phase:'manual',needsOwner:true,canReply:false});
 });
 it('limits idle collections, retains partial progress, and requires an active verified configured owner',async()=>{
   const number='+12025550104', first=await store.ingest(event('FISHING',number));

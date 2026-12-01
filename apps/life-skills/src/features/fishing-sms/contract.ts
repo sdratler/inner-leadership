@@ -13,7 +13,7 @@ export type FishingSmsBinding = z.infer<typeof fishingSmsBinding>;
 export const fishingSmsProgress = z.object({
   phase: z.enum(['adult','name','area','dates','complete','declined','manual']),
   adultConfirmed: z.boolean(), name: z.string().nullable(), area: z.string().nullable(), dates: z.string().nullable(),
-  stopped: z.boolean(), resumeRequired: z.boolean(),
+  stopped: z.boolean(), resumeRequired: z.boolean(), needsOwner: z.boolean().default(false),
 }).strict();
 export type FishingSmsProgress = z.infer<typeof fishingSmsProgress>;
 export type FishingSmsLead = Omit<FishingSmsProgress,'resumeRequired'> & {

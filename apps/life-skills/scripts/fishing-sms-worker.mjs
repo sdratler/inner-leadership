@@ -2,7 +2,7 @@
 const BEEPER = 'http://127.0.0.1:23373';
 const BRIDGE = 'https://life-skills.bneineviimacademy.org/api/individual-trips/sms-bridge';
 const stops = new Set(['STOP','STOPALL','UNSUBSCRIBE','CANCEL','END','QUIT','REVOKE','OPT OUT','OPTOUT']);
-const keywords = new Set(['FISHING','START',...stops]);
+const keywords = new Set(['FISHING','START','HELP',...stops]);
 const e164 = /^\+[1-9]\d{7,14}$/;
 const isId = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value);
 const requireValue = (valid, label) => {if (!valid) throw new Error(label);};
@@ -60,8 +60,9 @@ export function provider(config, bearer) {
       ownId=verifyLine(config,accounts).user.id;
       return accounts;
     },
-    async messages({query,chatId,from,until}) {
+    async messages({query,chatId,from,until,eligibleHelp}) {
       requireValue((query && keywords.has(query)) || isId(chatId), 'UNSCOPED_MESSAGE_QUERY');
+      requireValue(query!=='HELP' || (eligibleHelp instanceof Map && eligibleHelp.size>0),'UNSCOPED_HELP_QUERY');
       const params = new URLSearchParams({accountIDs:config.accountId, chatType:'single', sender:'others',
         dateAfter:iso(from-1), dateBefore:iso(until+1), excludeLowPriority:'false', includeMuted:'true', limit:'20'});
       if (query) params.set('query',query);
@@ -74,6 +75,7 @@ export function provider(config, bearer) {
           requireValue(message.accountID === config.accountId && (!chatId || message.chatID === chatId), 'BEEPER_SCOPE_MISMATCH');
           const time=Date.parse(message.timestamp);
           requireValue(Number.isFinite(time) && time >= from && time <= until, 'BEEPER_DATE_SCOPE_MISMATCH');
+          if(query==='HELP' && !(time>=eligibleHelp.get(message.chatID))) continue;
           if (query && (typeof message.text!=='string' || word(message.text)!==query)) continue;
           if (!isId(message.id) || !isId(message.chatID) || (message.type && message.type!=='TEXT') ||
               message.attachments?.length || message.isSender || message.isHidden || message.isDeleted ||
@@ -126,7 +128,9 @@ function sortEvents(a,b) {
     const x=BigInt(a.sortKey), y=BigInt(b.sortKey);
     if(x!==y) return x<y?-1:1;
   }
-  if (stops.has(word(a.text))!==stops.has(word(b.text))) return stops.has(word(b.text))?-1:1;
+  const priority = event => stops.has(word(event.text)) ? 2 : Number(word(event.text)==='HELP');
+  const byPriority = priority(a)-priority(b);
+  if (byPriority) return byPriority;
   return a.eventId.localeCompare(b.eventId);
 }
 
@@ -163,9 +167,23 @@ export async function poll({config,beeper,post,state,save,now=Date.now()}) {
   const seen = new Set(state.seen.map(item=>JSON.stringify([item.chatId,item.eventId])));
   const byChat=new Map();
   const add=event=>{const items=byChat.get(event.chatId)??new Map();items.set(event.eventId,event);byChat.set(event.chatId,items);};
+  const helpSince=new Map(state.known.map(peer=>[peer.chatId,Date.parse(peer.firstAt)]));
   // Query only literal opt-in/out keywords on the selected account. Ignore unmatched conversations locally.
   for(const query of ['FISHING','START',...stops]){
-    for(const event of await beeper.messages({query,from,until:now})) if (word(event.text)===query) add(event);
+    for(const event of await beeper.messages({query,from,until:now})){
+      if(word(event.text)!==query) continue;
+      add(event);
+      if(query==='FISHING' && !known.has(event.chatId)){
+        helpSince.set(event.chatId,Math.min(helpSince.get(event.chatId)??Infinity,Date.parse(event.occurredAt)));
+      }
+    }
+  }
+  // One keyword search covers enrolled families, including completed inquiries.
+  // Discard unmatched chats and dates as each provider page arrives. Never open their histories.
+  if(helpSince.size){
+    for(const event of await beeper.messages({query:'HELP',eligibleHelp:helpSince,from,until:now})){
+      if(word(event.text)==='HELP' && Date.parse(event.occurredAt)>=helpSince.get(event.chatId)) add(event);
+    }
   }
   for(const chatId of active) if(!byChat.has(chatId)) byChat.set(chatId,new Map());
   let ingested=0, accepted=0;
@@ -177,8 +195,8 @@ export async function poll({config,beeper,post,state,save,now=Date.now()}) {
     const addConversation=async floor=>{
       const lower = Math.max(from, floor);
       if (lower <= fetchedThrough || lower > now) return false;
-      // STOP and its equivalents are already discovered. Limit history to the active interval.
-      const stopAt = [...discovered.values()].filter(event=>stops.has(word(event.text)))
+      // Both a human handoff and an opt-out end automated collection at the parent's message.
+      const stopAt = [...discovered.values()].filter(event=>stops.has(word(event.text)) || word(event.text)==='HELP')
         .map(event=>Date.parse(event.occurredAt)).filter(at=>at>=lower);
       const until = Math.min(now,...stopAt);
       for(const event of await beeper.messages({chatId,from:lower,until})) discovered.set(event.eventId,event);
@@ -208,6 +226,7 @@ export async function poll({config,beeper,post,state,save,now=Date.now()}) {
         if(!isControl && (!subscribed || config.mode!=='google-messages'))continue;
         const result=await post('ingest',{event:inboundPayload(event)});
         requireValue(result && typeof result.active==='boolean' && (result.replyId===null || isId(result.replyId)),'INVALID_INGEST_RESULT');
+        requireValue(keyword!=='HELP' || !result.active,'FISHING_HANDOFF_NOT_PAUSED');
         if(!knownPeer && keyword==='FISHING'){
           knownPeer={chatId,phone:event.phone,firstAt:event.occurredAt};known.set(chatId,knownPeer);state.known.push(knownPeer);
         }

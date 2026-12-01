@@ -18,7 +18,7 @@ const empty = {replyId:null,active:false};
 // A later personal conversation on a shared phone must not become the next form answer.
 const formWindow = 24 * 60 * 60 * 1000;
 function collecting(s:FishingSmsProgress):boolean {
-  return !s.stopped && !s.resumeRequired && ['adult','name','area','dates'].includes(s.phase);
+  return !s.stopped && !s.resumeRequired && !s.needsOwner && ['adult','name','area','dates'].includes(s.phase);
 }
 
 export class FishingSmsStore {
@@ -146,7 +146,7 @@ export class FishingSmsStore {
       return {leads:page.map(row=>{
         const p=this.progress(row);
         return {id:row.id,phone:this.binding(row).phone,phase:p.phase,adultConfirmed:p.adultConfirmed,name:p.name,
-          area:p.area,dates:p.dates,stopped:p.stopped,canReply:fishingSmsCanReply(p),
+          area:p.area,dates:p.dates,needsOwner:p.needsOwner,stopped:p.stopped,canReply:fishingSmsCanReply(p),
           createdAt:row.createdAt.toISOString(),updatedAt:row.updatedAt.toISOString()};
       }),nextCursor:rows.length>page.length?page.at(-1)!.id:null};
     });

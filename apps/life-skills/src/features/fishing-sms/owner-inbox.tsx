@@ -22,6 +22,7 @@ export async function FishingSmsInbox({store, actor, locale, cursor}: Props) {
     {page.leads.length ? <ul className={styles.smsRows}>{page.leads.map(lead=><li key={lead.id}>
       <strong>{lead.name || (he ? 'פנייה חדשה' : 'New inquiry')}</strong>{' · '}<bdi>{lead.phone}</bdi>
       <p>{lead.stopped ? (he ? 'ביקשו להפסיק הודעות' : 'Text messages stopped') :
+          lead.needsOwner ? (he ? 'ביקשו מענה אישי בהודעת טקסט' : 'Personal reply requested by text') :
           lead.canReply ? (he ? 'בקשת המידע נשמרה' : 'Interest saved') :
           lead.phase === 'declined' ? (he ? 'הפנייה נסגרה ללא אישור הורה' : 'Closed without adult confirmation') :
           lead.phase === 'complete' ? (he ? 'נדרש חידוש הפנייה בהודעה' : 'Waiting for a new text opt-in') :
