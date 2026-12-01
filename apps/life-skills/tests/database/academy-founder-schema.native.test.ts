@@ -52,6 +52,8 @@ test('full manifest adopts 0136 once before independently applying later migrati
 
   expect(applied[69]).toMatchObject({name:'0150_ls_bna_mailbox_replies.sql'});
   expect(applied[70]).toMatchObject({name:'0151_ls_academy_inquiry_email_verification.sql'});expect(applied[71]).toMatchObject({name:'0152_ls_inquiry_email_control_outbox.sql'});expect(applied[72]).toMatchObject({name:'0153_ls_individual_fishing_trips.sql'});expect(applied[73]).toMatchObject({name:'0154_ls_individual_fishing_intakes.sql'});
+  expect(applied[74]).toMatchObject({name:'0155_ls_fishing_recognition.sql',checksum:db.inventory[74]!.checksum});
+  expect(applied[75]).toMatchObject({name:'0156_ls_fishing_sms.sql',checksum:db.inventory[75]!.checksum});
   expect((await query('SELECT count(*)::int AS n FROM ls_service_interest.inquiry_email_outbox WHERE workspace_id=$1 AND control_delivery_ciphertext IS NOT NULL',[workspace])).rows[0]).toEqual({n:0});
   expect((await query('SELECT (SELECT count(*)::int FROM ls_contact_ops.academy_crm_contacts) AS contacts,(SELECT count(*)::int FROM ls_contact_ops.academy_crm_activity) AS activity,(SELECT count(*)::int FROM ls_service_interest.bna_inquiries) AS bna')).rows[0]).toEqual({contacts:0,activity:0,bna:0});
   const drift=db.inventory.map(file=>file.name===founderMigration.name?{...file,checksum:'0'.repeat(64)}:file);
