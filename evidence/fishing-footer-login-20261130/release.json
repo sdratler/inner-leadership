@@ -1,0 +1,177 @@
+{
+  "scope": "FOOTER-LOGIN-01",
+  "releasedCommit": "cb762ef582cb6ff41fe4eb7197a9a0a259c81755",
+  "visuallyReviewedCommit": "3e65a6545b0c29d9e133bfa07cab47f7d8dbcfb7",
+  "previous": "7e7ecced9f5345a3ab493f8ef96679e2581662c0",
+  "pullRequest": "https://github.com/sdratler/inner-leadership/pull/258",
+  "applicationCI": "https://github.com/sdratler/inner-leadership/actions/runs/46543099578",
+  "controlReview": "https://github.com/sdratler/inner-leadership/actions/runs/46543096932",
+  "railway": {
+    "id": "6c5913fe-3a6d-40b4-b980-ff49c563d91b",
+    "status": "SUCCESS",
+    "sha": "cb762ef582cb6ff41fe4eb7197a9a0a259c81755",
+    "updatedAt": "2026-12-01T00:40:49.757Z"
+  },
+  "checks": {
+    "candidate": {
+      "chromium": [
+        "en-320-main",
+        "he-320-main",
+        "en-320-alternate",
+        "he-320-alternate",
+        "en-390-main",
+        "he-390-main",
+        "en-390-alternate",
+        "he-390-alternate",
+        "he-390-service",
+        "en-390-service",
+        "en-1440-main",
+        "he-1440-main",
+        "en-1440-alternate",
+        "he-1440-alternate"
+      ],
+      "otherWidths": [
+        "en-375-main",
+        "he-375-main",
+        "he-430-main",
+        "en-430-main",
+        "en-1366-main",
+        "he-1366-main"
+      ],
+      "webkit": [
+        "en-390-main",
+        "he-390-main",
+        "en-390-alternate",
+        "he-390-alternate",
+        "en-390-service",
+        "he-390-service"
+      ]
+    },
+    "live": {
+      "chromium": [
+        "he-320-main",
+        "en-320-main",
+        "he-320-alternate",
+        "en-320-alternate",
+        "en-390-main",
+        "he-390-main",
+        "en-390-alternate",
+        "he-390-alternate",
+        "en-390-service",
+        "he-390-service",
+        "en-1440-main",
+        "he-1440-main",
+        "en-1440-alternate",
+        "he-1440-alternate"
+      ],
+      "otherWidths": [
+        "en-375-main",
+        "he-375-main",
+        "en-430-main",
+        "he-430-main",
+        "he-1366-main",
+        "en-1366-main"
+      ],
+      "webkit": [
+        "en-390-main",
+        "he-390-main",
+        "en-390-alternate",
+        "he-390-alternate",
+        "en-390-service",
+        "he-390-service"
+      ]
+    },
+    "protectedHeroFrames": [
+      {
+        "lang": "he",
+        "width": 320,
+        "height": 660,
+        "sha": "51f910c6b879ed1d842a69621e32c3eecfaedfee33dcd0f17d8dbc8eff378751"
+      },
+      {
+        "lang": "en",
+        "width": 390,
+        "height": 844,
+        "sha": "365eb50e4812a0379069b69677d9315c1ea475fb4bff55e1d1a9759c27a10c68"
+      },
+      {
+        "lang": "he",
+        "width": 390,
+        "height": 844,
+        "sha": "dceec75f51a818986870723ee296f7a0fcd8f3002859ab74f099a8ff1fdac50b"
+      },
+      {
+        "lang": "he",
+        "width": 1440,
+        "height": 900,
+        "sha": "6b938ca37b9eaeeb9aa27fdc6628a209df128fa20879f6844e48517ab1cfbcb8"
+      },
+      {
+        "lang": "en",
+        "width": 1440,
+        "height": 900,
+        "sha": "55c66ed216004ffd79940983b39f16d0e80af0f6c74eb0acd6a1c14a986866da"
+      }
+    ],
+    "independentLayoutAndKeyboardCases": 12,
+    "liveLayoutAndKeyboardCases": 12,
+    "liveReservationButtons": [
+      {
+        "route": "https://bneineviimacademy.org/fishing-academy",
+        "count": 4
+      },
+      {
+        "route": "https://bneineviimacademy.org/he/fishing-academy",
+        "count": 4
+      },
+      {
+        "route": "https://life-skills.bneineviimacademy.org/en/florida",
+        "count": 4
+      },
+      {
+        "route": "https://life-skills.bneineviimacademy.org/he/florida",
+        "count": 4
+      },
+      {
+        "route": "https://life-skills.bneineviimacademy.org/he/florida/trips",
+        "count": 2
+      },
+      {
+        "route": "https://life-skills.bneineviimacademy.org/en/florida/trips",
+        "count": 2
+      }
+    ],
+    "enlargedText": "320px with 200% text in English and Hebrew; menu, keyboard focus, sign-in, legal disclosures, and date form inspected"
+  },
+  "returningParent": {
+    "freshPilotLogin": true,
+    "requestDate": "2026-12-13",
+    "status": "interested",
+    "offers": 0,
+    "matchingRequest": true
+  },
+  "ownerWorkspace": {
+    "matchingHousehold": true,
+    "matchingOwnerWorkspace": true,
+    "matchingDateOperation": true,
+    "readOnly": true,
+    "browserSessionAvailable": false,
+    "currentBrowserCheck": "unverified-this-release",
+    "priorBrowserVerification": "Version 6 ordinary owner roster showed the same December 13 request"
+  },
+  "livePaymentCapabilities": {
+    "registration": true,
+    "transactional": true,
+    "card": true,
+    "webhook": true,
+    "invoice": "configured"
+  },
+  "signedWebhookStatus": 204,
+  "productionFamilyInvoiceCreated": false,
+  "remaining": [
+    "Personal recovery inbox delivery",
+    "Physical phone Safari, native WhatsApp sharing and camera scan",
+    "First genuine customer invoice delivery and settlement",
+    "Owner choices for actual departures and the next shorter public form"
+  ]
+}
