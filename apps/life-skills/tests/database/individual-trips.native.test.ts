@@ -3,6 +3,11 @@ import { afterAll,beforeAll,expect,it,vi } from 'vitest';
 vi.mock('server-only',()=>({}));
 import { fixture,poolStore,type Fixture } from './calendar/fixture.ts';
 import type { IdentityConfig } from '../../src/features/identity/config.ts';
+import { opaqueToken, tokenDigest } from '../../src/features/identity/crypto.ts';
+import type { IdentityStore } from '../../src/features/identity/store.ts';
+import { SundayKeysInterestService } from '../../src/features/individual-trips/interest-service.ts';
+import type { SundayKeysInterestInput } from '../../src/features/individual-trips/interest-input.ts';
+import { keysGeneralPlan } from '../fixtures/sunday-keys-plan.ts';
 import { IndividualTripStore } from '../../src/features/individual-trips/store.ts';
 import { IndividualTripOwnerChat } from '../../src/features/individual-trips/owner-chat.ts';
 import { departureCapacity } from '../../src/features/individual-trips/engine.ts';
@@ -10,17 +15,57 @@ import { upcomingSundayDates } from '../../src/features/individual-trips/config.
 import { systemClock,type Actor } from '../../src/features/identity/types.ts';
 import { historicalPracticeDatabase } from './home-practice/legacy-practice-fixture.ts';
 import { migrate } from '../../src/db/migration-runner.ts';
-let f:Fixture,trips:IndividualTripStore,isolated:Awaited<ReturnType<typeof historicalPracticeDatabase>>;
+let f:Fixture,trips:IndividualTripStore,identity:IdentityConfig,isolated:Awaited<ReturnType<typeof historicalPracticeDatabase>>;
 beforeAll(async()=>{
  // Existing fixture rejects every target except explicit disposable loopback
  // or the frozen secret-free PostgreSQL17 CI database. No provider is called.
  isolated=await historicalPracticeDatabase('0118_ls_contact_delta_history.sql');
  const client=await isolated.pool.connect();try{await migrate({query:async(sql,values)=>client.query(sql,values?[...values]:undefined)},isolated.inventory,false);}finally{client.release();}
  vi.stubEnv('TEST_DATABASE_URL',isolated.url);vi.stubEnv('LS_CALENDAR_TEST_ALLOW','true');f=await fixture();
- const identity:IdentityConfig={enabled:true,workspaceId:f.workspaceId,origin:'https://synthetic.invalid',keyring:f.keyring,csrfKey:randomBytes(32),lookupKey:randomBytes(32),rateLimitKey:randomBytes(32).toString('hex'),sessionSeconds:28800};
+ identity={enabled:true,workspaceId:f.workspaceId,origin:'https://synthetic.invalid',keyring:f.keyring,csrfKey:randomBytes(32),lookupKey:randomBytes(32),rateLimitKey:randomBytes(32).toString('hex'),sessionSeconds:28800};
  trips=new IndividualTripStore(poolStore(f.pool),identity,{workspaceId:f.workspaceId,ownerAccountId:f.practitioner.actor.id,origin:identity.origin},systemClock);
 },60000);
 afterAll(async()=>{await f?.pool.end();await isolated?.close();vi.unstubAllEnvs();});
+it('commits one Sunday interest when two PostgreSQL sessions submit the same operation and rechecks a new owner session',async()=>{
+ const store=poolStore(f.pool), backends=new Set<number>();
+ let startWriters!:()=>void;
+ const writersReady=new Promise<void>(resolve=>{startWriters=resolve;});
+ // Rendezvous inside both open native transactions before either attempts the
+ // workspace lock. A serial mock or a reused database session cannot pass.
+ const simultaneous:IdentityStore={transaction(work){
+  return store.transaction(async tx=>{
+   const [backend]=await tx.query<{pid:number}>('SELECT pg_backend_pid() AS pid');
+   backends.add(backend!.pid);
+   if(backends.size===2)startWriters();
+   await writersReady;
+   return work(tx);
+  });
+ }};
+ const scheduled=vi.fn(), writer=new SundayKeysInterestService(simultaneous,identity,systemClock,scheduled);
+ const input:SundayKeysInterestInput={...keysGeneralPlan,operationId:randomUUID(),product:'keys_sunday',locale:'he',
+  adultEmail:randomUUID()+'@example.invalid',consent:{reply:true,version:'interest-reply-v1'},pickupArea:'boca'};
+ const binding=opaqueToken();
+ const results=await Promise.all([writer.save(input,binding),writer.save(input,binding)]);
+ expect(backends.size).toBe(2);
+ expect(results).toEqual(Array(2).fill({saved:true,booking:false,charge:false,access:'pending'}));
+ expect(scheduled).toHaveBeenCalledExactlyOnceWith(input.operationId);
+ const durable=await f.pool.query(`SELECT e.interest_id,a.state,t.claimed_at FROM ls_individual_trips.interest_events e
+   JOIN ls_individual_trips.interest_access_requests a USING (workspace_id,operation_id,interest_id)
+   JOIN ls_individual_trips.interest_return_tokens t USING (workspace_id,operation_id)
+   WHERE e.workspace_id=$1 AND e.operation_id=$2`,[f.workspaceId,input.operationId]);
+ expect(durable.rows).toEqual([{interest_id:expect.any(String),state:'pending',claimed_at:null}]);
+ const reader=new SundayKeysInterestService(poolStore(f.pool),identity,systemClock);
+ const owner=f.practitioner.actor,trip={workspaceId:f.workspaceId,origin:identity.origin,ownerAccountId:owner.id};
+ const newOwnerSession={...owner,sessionDigest:tokenDigest(opaqueToken())};
+ await f.pool.query(`INSERT INTO ls_identity.sessions(token_digest,workspace_id,account_id,created_at,expires_at)
+   VALUES($1,$2,$3,now(),$4)`,[newOwnerSession.sessionDigest,f.workspaceId,owner.id,new Date(owner.expiresAt)]);
+ expect((await reader.listOwner(newOwnerSession,trip,undefined,'boca')).inquiries).toContainEqual(expect.objectContaining({
+  id:durable.rows[0]!.interest_id,email:input.adultEmail,pickupArea:'boca',locale:'he',requests:1,verified:0,
+ }));
+ await expect(reader.listOwner(f.parent.actor,trip)).rejects.toMatchObject({code:'NOT_FOUND'});
+ await f.pool.query('UPDATE ls_identity.sessions SET revoked_at=now() WHERE token_digest=$1',[newOwnerSession.sessionDigest]);
+ await expect(reader.listOwner(newOwnerSession,trip)).rejects.toMatchObject({code:'UNAUTHENTICATED'});
+});
 it('serializes two independent PostgreSQL connections racing for the last paid child place',async()=>{
  const families: {actor:Actor;householdId:string;childId:string}[]=[];
  for(const parent of [f.parent,f.parentTwo]){

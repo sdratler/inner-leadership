@@ -16,8 +16,13 @@ import { individualTripRegistrationSchema,individualTripResendSchema,type Indivi
 import { individualTripIntakeClaimSchema } from './intake-contract.ts';
 import { tripPurchaseSchema, type TripPurchases } from './purchases.ts';
 import type { TripPurchaseWebhook } from './purchase-webhook.ts';
+import { readSundayKeysInterest } from './interest-input.ts';
+import type { SundayKeysInterestService } from './interest-service.ts';
+import { dispatchInterestReturn, interestReturnMethods } from './interest-return-http.ts';
 
 const methods: Record<string, readonly string[]> = {
+ ...interestReturnMethods,
+ '/api/individual-trips/interest': ['POST'],
  '/api/individual-trips': ['GET','POST'],
  '/api/individual-trips/register': ['POST'],
  '/api/individual-trips/resend': ['POST'],
@@ -48,6 +53,7 @@ export const ownerTripActionSchema=z.discriminatedUnion('action',[
 ]);
 export type OwnerTripAction=z.infer<typeof ownerTripActionSchema>;
 export interface TripHttpDependencies {
+ interest?: SundayKeysInterestService;
  config:IdentityConfig;trips:IndividualTripStore;registration:IndividualTripRegistrationService;
  sessions:IdentitySessions;auth:IdentityAuthService;limits:RateLimitStore;
  capabilities:{stripeLookup:boolean;mailAdmission:boolean;ownerChat:boolean;siteChat?:boolean;cardPurchase?:boolean};
@@ -72,16 +78,29 @@ export class IndividualTripsHttp {
    if(!config.enabled)throw new AppError('UNAVAILABLE');
    if(url.origin!==config.origin||url.search)throw new AppError('INVALID_REQUEST');
    if(!methods[path]?.includes(request.method))throw new AppError('NOT_FOUND');
+   if((path==='/api/individual-trips/interest'||Object.hasOwn(interestReturnMethods,path))&&!this.deps.interest)throw new AppError('NOT_FOUND');
    if(path==='/api/individual-trips/stripe-webhook'){
     if(!this.deps.purchaseWebhook)throw new AppError('NOT_FOUND');
     return secure(await this.deps.purchaseWebhook.handle(request));
    }
    if(request.method==='POST')verifyMutationOrigin(request,config.origin);
-   if(path==='/api/individual-trips/register'||path==='/api/individual-trips/resend'){
+   if(Object.hasOwn(interestReturnMethods,path)){
+    return secure(await dispatchInterestReturn(path,request,requestId,this.deps,tripCookie));
+   }
+   if(path==='/api/individual-trips/register'||path==='/api/individual-trips/resend'||path==='/api/individual-trips/interest'){
     const token=tripCookie(request,'__Host-ls-preauth');if(!token)throw new AppError('FORBIDDEN');
     verifyCsrfToken(request.headers.get('x-csrf-token'),csrfSecret(token,config.csrfKey,'preauth'));
     await this.deps.auth.assertPreauth(token);
     await this.limit('registration-shared-network',30,3600000);
+    if(path==='/api/individual-trips/interest'){
+     const input=await readSundayKeysInterest(request);
+     await this.limit('registration-email:'+input.adultEmail,5,3600000);
+     const binding=opaqueRateLimitKey('keys-interest:'+token,config.rateLimitKey);
+     try {
+      const receipt=await this.deps.interest!.save(input,binding);
+      return secure(successResponse(receipt,requestId,202));
+     }catch(error){throw error instanceof AppError ? error : new AppError('UNAVAILABLE');}
+    }
     if(path.endsWith('/resend')){
      const input=await readJson(request,individualTripResendSchema);
      await this.limit('registration-email:'+input.email,5,3600000);
@@ -144,6 +163,10 @@ export class IndividualTripsHttp {
    // Invoice identity, URL and money come exclusively from a verified lookup.
    if(input.command.type==='invoice.attach')throw new AppError('FORBIDDEN');
    return secure(successResponse(await this.deps.trips.execute(actor,input.command,input.adultConfirmed===true),requestId));
-  }catch(error){return tripFailureResponse(error,requestId);}
+  }catch(error){
+   const response=tripFailureResponse(error,requestId);
+   if(response.status===429 && new URL(request.url).pathname==='/api/individual-trips/interest')response.headers.set('Retry-After','3600');
+   return response;
+  }
  }
 }

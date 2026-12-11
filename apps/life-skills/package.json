@@ -8,6 +8,10 @@
   },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3001",
+    "build:keys-interest": "node scripts/build-keys-interest.mjs",
+    "prebuild": "node scripts/build-keys-interest.mjs",
+    "pretest": "node scripts/build-keys-interest.mjs --ci-check",
+    "test:keys-interest": "node scripts/build-keys-interest.mjs --check",
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1 --port 3001",
     "start:railway": "node scripts/start.mjs",

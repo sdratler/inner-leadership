@@ -5,6 +5,7 @@ import { individualTripLandingMetadata } from '../../../../features/individual-t
 import { currentTripPublicConfig } from '../../../../features/individual-trips/public-photo.ts';
 import { individualTripsRuntime } from '../../../../features/individual-trips/runtime.ts';
 import { cache } from 'react';
+import { individualTripReleasePath } from '../../../../features/individual-trips/route-admission.ts';
 export const dynamic='force-dynamic';
 const signupAvailable=cache(async()=>{
  try{return (await individualTripsRuntime()).providerAvailability.registration==='configured';}
@@ -16,5 +17,6 @@ export async function generateMetadata({params}:{params:Promise<{locale:string}>
 }
 export default async function Page({params}:{params:Promise<{locale:string}>}){
  const {locale}=await params;if(!isLocale(locale))notFound();const config=currentTripPublicConfig(locale);if(!config)notFound();
- return <IndividualTripLanding locale={locale} {...config} signupOpen={await signupAvailable()}/>;
+ const sundayInquiryOpen=individualTripReleasePath(`/${locale}/florida/trips/keys`,process.env);
+ return <IndividualTripLanding locale={locale} {...config} signupOpen={await signupAvailable()} sundayInquiryOpen={sundayInquiryOpen}/>;
 }

@@ -6,7 +6,7 @@ import { requirePgliteMemoryEnvironment } from '../fixtures/pglite-memory-enviro
 vi.mock('server-only', () => ({}));
 import { asId } from '../../src/lib/ids.ts';
 import { parseIdentityConfig } from '../../src/features/identity/config.ts';
-import { blindEmail, opaqueToken, seal, tokenDigest } from '../../src/features/identity/crypto.ts';
+import { blindEmail, opaqueToken, seal, tokenDigest, unseal } from '../../src/features/identity/crypto.ts';
 import { IdentityAuthService } from '../../src/features/identity/auth-service.ts';
 import { IdentitySessions } from '../../src/features/identity/session-adapter.ts';
 import { PostgresIdentityRateStore } from '../../src/features/identity/rate-store.ts';
@@ -14,6 +14,8 @@ import type { IdentityStore } from '../../src/features/identity/store.ts';
 import type { Actor } from '../../src/features/identity/types.ts';
 import { IndividualTripStore } from '../../src/features/individual-trips/store.ts';
 import { IndividualTripRegistrationService } from '../../src/features/individual-trips/registration-service.ts';
+import { SundayKeysInterestService } from '../../src/features/individual-trips/interest-service.ts';
+import { keysGeneralPlan } from '../fixtures/sunday-keys-plan.ts';
 import { IndividualTripsHttp, tripCookie, type TripHttpDependencies } from '../../src/features/individual-trips/http.ts';
 import type { TripState } from '../../src/features/individual-trips/contract.ts';
 
@@ -63,11 +65,81 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL('../../src/features/individual-trips/schema.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../../src/features/individual-trips/registration-schema.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../../src/features/individual-trips/intake-schema.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../migrations/0157_ls_fishing_interests.sql', import.meta.url), 'utf8'));
 }, 25000);
 beforeEach(async () => { now = Date.now(); ownerAction.mockClear(); await db.exec('TRUNCATE ls_identity.workspaces CASCADE; TRUNCATE ls_identity.rate_counters'); await db.query('INSERT INTO ls_identity.workspaces(id) VALUES($1)', [workspace]); });
 afterAll(async () => { try { expect(network).not.toHaveBeenCalled(); await db.close(); } finally { vi.unstubAllGlobals(); } });
 
+describe('Sunday return HTTP boundary',()=>{
+  it('keeps the fragment private across login and accepts only an intentional fresh household claim',async()=>{
+    const interest=new SundayKeysInterestService(database,config,clock), api=new IndividualTripsHttp({...deps,interest});
+    const parent=await account('parent'), op=randomUUID(), base='/api/individual-trips/interest/return';
+    await enroll(parent.actor);
+    await interest.save({...keysGeneralPlan,operationId:op,locale:'he',adultEmail:parent.email,product:'keys_sunday',consent:{reply:true,version:'interest-reply-v1'}},opaqueToken());
+    const [row]=await rows<{link:string}>('SELECT token_ciphertext AS link FROM ls_individual_trips.interest_return_tokens WHERE operation_id=$1',[op]);
+    const url=new URL(unseal(row!.link,`keys-interest-return:${workspace}:${op}`,config.keyring));
+    const token=new URLSearchParams(url.hash.slice(1)).get('token')!;
+    expect((await http.handle(await publicRequest({token},{},base))).status).toBe(404);
+    expect((await api.handle(request(base))).status).toBe(404);
+    expect((await api.handle(await publicRequest({token},{'X-CSRF-Token':'wrong'},base))).status).toBe(403);
+    const exchanged=await api.handle(await publicRequest({token},{},base)), cookie=exchanged.headers.get('Set-Cookie')!;
+    expect(cookie).toContain('HttpOnly; Secure; SameSite=Strict');
+    expect((await body(exchanged)).data).toEqual({received:true});
+    const authenticated={Cookie:`__Host-ls-session=${parent.token}; ${cookie.split(';')[0]}`};
+    expect((await api.handle(request(base+'/prepare',{locale:'he'}))).status).toBe(401);
+    expect((await api.handle(request(base+'/prepare',{locale:'he'},parent,{...authenticated,'X-CSRF-Token':'wrong'}))).status).toBe(403);
+    const prepared=await api.handle(request(base+'/prepare',{locale:'he'},parent,authenticated));
+    const target=(await body<{householdId:string;householdRevision:number;interestRevision:number}>(prepared)).data!;
+    const selection={locale:'he',householdId:target.householdId,householdRevision:target.householdRevision,interestRevision:target.interestRevision};
+    expect((await api.handle(request(base+'/claim',selection,parent))).status).toBe(404);
+    const claimed=await api.handle(request(base+'/claim',selection,parent,authenticated));
+    expect((await body(claimed)).data).toEqual({claimed:true,pickupArea:null});
+    expect(claimed.headers.get('Set-Cookie')).toContain('Max-Age=0');
+    expect((await api.handle(request(base+'/claim',selection,parent,authenticated))).status).toBe(404);
+    expect((await body(await api.handle(request(base+'/prepare',{locale:'he'},parent)))).data).toEqual({claimed:true,pickupArea:null});
+  });
+});
+
 describe('individual trips HTTP native-session boundary', () => {
+  it('closes the new public write by default and never allows a public lookup', async () => {
+    const path = '/api/individual-trips/interest';
+    expect((await http.handle(await publicRequest({}, {}, path))).status).toBe(404);
+    expect((await http.handle(request(path))).status).toBe(404);
+  });
+
+  // This cross-runtime check requires the binary from npm run build:keys-interest.
+  it.skipIf(process.env.CI !== 'true' && process.env.LS_TEST_KEYS_GO_INTEGRATION !== 'true')('commits a real Go-validated inquiry and reads it in an independent owner session', async () => {
+    const collected: string[] = [];
+    const interest = new SundayKeysInterestService(database, config, clock, id => collected.push(id));
+    const api = new IndividualTripsHttp({ ...deps, interest });
+    const path = '/api/individual-trips/interest';
+    const post = async (payload: unknown, headers?: Record<string, string>) => api.handle(await publicRequest(payload, headers, path));
+    const input = { operationId: randomUUID(), adultEmail: ' Parent+keys@example.invalid ', locale: 'he', product: 'keys_sunday',
+      consent: { reply: true, version: 'interest-reply-v1' }, pickupArea: 'boca' };
+    expect((await post(input, {Origin:'https://other.invalid'})).status).toBe(403);
+    expect((await post(input, {'X-CSRF-Token':'wrong'})).status).toBe(403);
+    expect((await post({...input,child:{name:'Synthetic'}})).status).toBe(400);
+    expect((await post({...input,departureId:randomUUID(),departureRevision:1})).status).toBe(409);
+    expect((await post({...input,adultEmail:'a'.repeat(4096)})).status).toBe(413);
+    for (let attempt=0; attempt<2; attempt++) {
+      const saved = await post(input);
+      expect(saved.status).toBe(202);
+      expect(saved.headers.get('cache-control')).toContain('no-store');
+      expect((await body(saved)).data).toEqual({saved:true,booking:false,charge:false,access:'pending'});
+    }
+    expect((await post({...input, pickupArea:'hollywood'})).status).toBe(409);
+    expect(collected).toEqual([input.operationId]);
+    expect(await count('ls_individual_trips.interest_events')).toBe(1);
+    expect(await count('ls_identity.accounts')).toBe(0);
+    expect(await count('ls_individual_trips.state')).toBe(0);
+    const owner = await account('practitioner',ownerId);
+    const freshOwner = await new IdentitySessions(database,config,clock).actor(owner.token);
+    const reopened = new SundayKeysInterestService(database,config,clock);
+    const queue = await reopened.listOwner(freshOwner,trips.config);
+    expect(queue.inquiries).toHaveLength(1);
+    expect(queue.inquiries[0]).toMatchObject({email:'parent+keys@example.invalid',pickupArea:'boca',locale:'he',verified:0});
+    await expect(reopened.listOwner((await account()).actor,trips.config)).rejects.toThrow();
+  });
   it.each([undefined, '', '__Host-ls-session=short', '__Host-ls-session=' + 'a'.repeat(43) + '; __Host-ls-session=' + 'b'.repeat(43)])('denies absent, malformed or duplicate session cookie %s', async cookie => {
     const response = await http.handle(request('/api/individual-trips', undefined, undefined, cookie === undefined ? {} : { Cookie: cookie }));
     expect(response.status).toBe(401); expect((await body(response)).error?.code).toBe('UNAUTHENTICATED');

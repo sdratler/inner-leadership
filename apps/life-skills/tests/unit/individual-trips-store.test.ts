@@ -11,6 +11,10 @@ import { IdentitySessions } from '../../src/features/identity/session-adapter.ts
 import type { Actor } from '../../src/features/identity/types.ts';
 import type { IdentityStore } from '../../src/features/identity/store.ts';
 import { IndividualTripStore } from '../../src/features/individual-trips/store.ts';
+import { SundayKeysInterestService } from '../../src/features/individual-trips/interest-service.ts';
+import { keysGeneralPlan } from '../fixtures/sunday-keys-plan.ts';
+import { verifyInterestReturn } from '../../src/features/individual-trips/interest-return.ts';
+import { deliverSundayInterestMail } from '../../src/features/individual-trips/interest-mail.ts';
 import type { TripCommand, TripReply } from '../../src/features/individual-trips/contract.ts';
 
 // A new in-memory SQL database, never a supplied URL or a production connection.
@@ -48,9 +52,86 @@ beforeAll(async () => {
   const demo = await readFile(new URL('../../migrations/0097_ls_demo_provenance.sql', import.meta.url), 'utf8');
   await db.exec(demo.slice(0, demo.indexOf('-- The calendar relay')));
   await db.exec(await readFile(new URL('../../src/features/individual-trips/schema.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../migrations/0157_ls_fishing_interests.sql', import.meta.url), 'utf8'));
 }, 25000);
 beforeEach(async () => { now = Date.now(); await db.exec('TRUNCATE ls_identity.workspaces CASCADE'); await db.query('INSERT INTO ls_identity.workspaces(id) VALUES($1)', [workspace]); });
 afterAll(async () => { await db.close(); });
+
+describe('Sunday interest return', () => {
+  const interests = new SundayKeysInterestService(database, config, clock);
+  async function requestLink(parent:Actor, locale:'en'|'he'='he', pickupArea:'boca'|'hollywood'='boca') {
+    const operationId=randomUUID();
+    await interests.save({...keysGeneralPlan,operationId,locale,pickupArea,product:'keys_sunday',adultEmail:`${parent.id}@example.invalid`,
+      consent:{reply:true,version:'interest-reply-v1'}},opaqueToken());
+    const [stored]=await rows<{token_ciphertext:string}>('SELECT token_ciphertext FROM ls_individual_trips.interest_return_tokens WHERE workspace_id=$1 AND operation_id=$2',[workspace,operationId]);
+    const link=new URL(unseal(stored!.token_ciphertext,`keys-interest-return:${workspace}:${operationId}`,config.keyring));
+    expect(link.origin+link.pathname).toBe(`${config.origin}/${locale}/trips/keys/return`);
+    expect(link.search).toBe('');
+    return {operationId,token:new URLSearchParams(link.hash.slice(1)).get('token')!};
+  }
+  it('requires the proof, correct locale, fresh adult, explicit household and both revisions; a new session recovers only its saved receipt',async()=>{
+    const {actor}=await account(), other=await account();
+    const {token}=await requestLink(actor);
+    await expect(verifyInterestReturn(instance(),actor,token,'he')).rejects.toMatchObject({code:'NOT_FOUND'});
+    await enroll(actor);const another=await enroll(other.actor);
+    await expect(verifyInterestReturn(instance(),other.actor,token,'he')).rejects.toMatchObject({code:'NOT_FOUND'});
+    await expect(verifyInterestReturn(instance(),actor,token,'en')).rejects.toMatchObject({code:'NOT_FOUND'});
+    await expect(verifyInterestReturn(instance(),actor,opaqueToken(),'he')).rejects.toMatchObject({code:'NOT_FOUND'});
+    const target=await verifyInterestReturn(instance(),actor,token,'he');
+    if(!('householdId' in target)||!target.householdId)throw Error('Expected eligible household');
+    const selection={locale:'he' as const,householdId:target.householdId,householdRevision:target.householdRevision!,interestRevision:target.interestRevision!};
+    await expect(verifyInterestReturn(instance(),actor,token,'he',{...selection,householdId:another.householdId!})).rejects.toMatchObject({code:'NOT_FOUND'});
+    await expect(verifyInterestReturn(instance(),actor,token,'he',{...selection,interestRevision:0})).rejects.toMatchObject({code:'CONFLICT'});
+    await expect(verifyInterestReturn(instance(),actor,token,'he',{...selection,householdRevision:selection.householdRevision+1})).rejects.toMatchObject({code:'CONFLICT'});
+    expect(await verifyInterestReturn(instance(),actor,token,'he',selection)).toEqual({claimed:true,pickupArea:'boca'});
+    await expect(verifyInterestReturn(instance(),actor,token,'he',selection)).rejects.toMatchObject({code:'NOT_FOUND'});
+    const fresh=opaqueToken();
+    await db.query('INSERT INTO ls_identity.sessions(token_digest,workspace_id,account_id,created_at,expires_at) VALUES($1,$2,$3,$4,$5)',[tokenDigest(fresh),workspace,actor.id,clock.now(),new Date(now+3600_000)]);
+    expect(await verifyInterestReturn(instance(),await sessions.actor(fresh),undefined,'he')).toEqual({claimed:true,pickupArea:'boca'});
+    await expect(verifyInterestReturn(instance(),other.actor,undefined,'he')).rejects.toMatchObject({code:'NOT_FOUND'});
+    await db.query("UPDATE ls_individual_trips.memberships SET state='revoked',revoked_at=$2 WHERE account_id=$1",[actor.id,clock.now()]);
+    await expect(verifyInterestReturn(instance(),actor,undefined,'he')).rejects.toMatchObject({code:'NOT_FOUND'});
+  });
+  it('reads only the proven operation when a shared address has more than one request and rejects expired proof',async()=>{
+    const {actor}=await account();await enroll(actor);
+    const first=await requestLink(actor,'he','boca'), second=await requestLink(actor,'en','hollywood');
+    const a=await verifyInterestReturn(instance(),actor,first.token,'he');
+    expect(a.pickupArea).toBe('boca');
+    if(!('householdId' in a)||!a.householdId)throw Error('Expected eligible household');
+    await verifyInterestReturn(instance(),actor,first.token,'he',{locale:'he',householdId:a.householdId,householdRevision:a.householdRevision!,interestRevision:a.interestRevision!});
+    expect(await rows('SELECT claimed_account_id FROM ls_individual_trips.interests')).toEqual([{claimed_account_id:null}]);
+    expect(await verifyInterestReturn(instance(),actor,second.token,'en')).toMatchObject({pickupArea:'hollywood'});
+    await db.query("UPDATE ls_individual_trips.interest_return_tokens SET created_at=clock_timestamp()-interval '2 days',expires_at=clock_timestamp()-interval '1 day' WHERE operation_id=$1",[second.operationId]);
+    await expect(verifyInterestReturn(instance(),actor,second.token,'en')).rejects.toMatchObject({code:'NOT_FOUND'});
+  });
+  it('holds Sunday mail until admission, preserves pending on pre-send failure and never resends a sent or ambiguous delivery',async()=>{
+    const {actor}=await account();
+    const first=await requestLink(actor), second=await requestLink(actor,'en');
+    const disabled=vi.fn(()=>{throw Error('No sender is allowed');});
+    expect(await deliverSundayInterestMail(config,first.operationId,'office@example.invalid',()=>null,disabled)).toBe('pending');
+    expect(disabled).not.toHaveBeenCalled();
+    const state=async(id:string)=>(await rows<{state:string}>('SELECT state FROM ls_individual_trips.interest_access_requests WHERE operation_id=$1',[id]))[0]!.state;
+    expect(await deliverSundayInterestMail(config,first.operationId,'office@example.invalid',()=>database,()=>({send:async()=>{throw Error('Offline before irreversible send');}}))).toBe('pending');
+    expect(await state(first.operationId)).toBe('pending');
+    const sent=vi.fn();
+    const send=async(id:string,ambiguous:boolean)=>deliverSundayInterestMail(config,id,'office@example.invalid',()=>database,guard=>({
+      send:async message=>{
+        await guard(message);sent(message.to,message.subject);
+        expect(message.to).toBe(`${actor.id}@example.invalid`);
+        expect(message.text).toContain(`/${ambiguous?'en':'he'}/trips/keys/return#token=`);
+        if(ambiguous)throw Error('Response lost after submission');
+        return {providerId:'synthetic-ack'};
+      },
+    }));
+    expect(await send(first.operationId,false)).toBe('sent');
+    expect(await state(first.operationId)).toBe('sent');
+    expect(await send(first.operationId,false)).toBe('sent');
+    expect(await send(second.operationId,true)).toBe('unknown');
+    expect(await state(second.operationId)).toBe('unknown');
+    expect(await send(second.operationId,true)).toBe('unknown');
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('individual trips native household state', () => {
   it('requires explicit enrollment and creates a fresh program household without attaching an administrative family', async () => {

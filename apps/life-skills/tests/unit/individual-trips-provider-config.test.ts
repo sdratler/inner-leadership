@@ -11,6 +11,7 @@ import type { IdentityStore } from '../../src/features/identity/store.ts';
 import { deliverTripOperationalMail, TRIP_OPERATIONAL_MAIL_VERSION } from '../../src/features/individual-trips/operational-mail.ts';
 import { IndividualTripRegistrationService, INDIVIDUAL_TRIP_REGISTRATION_VERSION } from '../../src/features/individual-trips/registration-service.ts';
 import { deliverRegistrationMail } from '../../src/features/individual-trips/registration-mail.ts';
+import { SUNDAY_INTEREST_MAIL_PURPOSE } from '../../src/features/individual-trips/interest-mail.ts';
 import { tripProviderConfiguration, TRIP_INVOICE_LOOKUP_PURPOSE, TRIP_PURCHASE_PURPOSE, TRIP_PROVIDER_ENV } from '../../src/features/individual-trips/provider-config.ts';
 import { individualTripsRuntime } from '../../src/features/individual-trips/runtime.ts';
 import { initialTripState } from '../../src/features/individual-trips/engine.ts';
@@ -69,6 +70,19 @@ describe('independent purpose-specific Fishing release configuration', () => {
     const env = environment(); env.LS_AUTH_EMAIL_FROM = 'wrong@example.invalid';
     const result = tripProviderConfiguration(identity, tripConfig, env);
     expect(result.registrationAdmission).toBeNull(); expect(result.operationalAdmission).toBeNull(); expect(result.invoiceProvider).not.toBeNull();
+  });
+  it('admits Sunday interest mail only with its exact independent release pin and closes on later changes',async()=>{
+    const env=environment();env.LS_SUNDAY_KEYS_INQUIRY_ENABLED='true';env.LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED='true';
+    expect(tripProviderConfiguration(identity,tripConfig,env).interestMail).toBeUndefined();
+    env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED='true';
+    env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON=JSON.stringify(mailPin(INDIVIDUAL_TRIP_REGISTRATION_VERSION));
+    expect(tripProviderConfiguration(identity,tripConfig,env).interestMail).toBeUndefined();
+    env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON=JSON.stringify(mailPin(SUNDAY_INTEREST_MAIL_PURPOSE));
+    const deliver=tripProviderConfiguration(identity,tripConfig,env,network).interestMail;
+    expect(deliver).toBeTypeOf('function');
+    env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED='false';
+    expect(await deliver!(randomUUID())).toBe('pending');
+    expect(network).not.toHaveBeenCalled();
   });
   it.each([
     { workspaceId: randomUUID() }, { ownerAccountId: randomUUID() }, { origin: 'https://wrong.example.invalid' }, { databaseSha256: '0'.repeat(64) },

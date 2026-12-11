@@ -17,6 +17,14 @@ const predecessorDigest = 'e09c4a9d43608609aaf83ca391168b60d4d7604a816c9744e50d7
 export const FISHING_SMS_MIGRATION = Object.freeze({
   name:'0156_ls_fishing_sms.sql',sha256:'bb5b05169bd4b1d54f4214ff3fdbda02a296d2fd6ffec7b693a5ca0fdc5a3d50',
 });
+export const FISHING_INTEREST_MIGRATION = Object.freeze({
+  name: '0157_ls_fishing_interests.sql',
+  sha256: 'c2f05f6c2823884d96168c7af42ea6e54b025e0439689418ab0dc23e94d41952',
+});
+export function isFishingInterestMigration(file: Migration | undefined): boolean {
+  return !!file && file.name === FISHING_INTEREST_MIGRATION.name &&
+    file.checksum === FISHING_INTEREST_MIGRATION.sha256 && hash(file.sql) === file.checksum;
+}
 const hash = (value:string) => createHash('sha256').update(value).digest('hex');
 export function isFishingSmsMigration(file:Migration|undefined):boolean {
   return !!file && file.name===FISHING_SMS_MIGRATION.name && file.checksum===FISHING_SMS_MIGRATION.sha256 && hash(file.sql)===file.checksum;
@@ -41,10 +49,11 @@ export function isFishingRecognitionMigration(file:Migration|undefined):boolean 
 export function individualTripUpgradePlan(files:readonly Migration[],history:readonly AppliedMigration[]) {
   const previous = files.slice(0,72), trip = files[72];
   const source = previous.map(f=>({name:f.name,sha256:f.checksum}));
-  if (files.length < 73 || files.length > 76
+  if (files.length < 73 || files.length > 77
       || (files.length >= 74 && !isIndividualTripIntakeMigration(files[73]))
       || (files.length >= 75 && !isFishingRecognitionMigration(files[74]))
-      || (files.length === 76 && !isFishingSmsMigration(files[75]))
+      || (files.length >= 76 && !isFishingSmsMigration(files[75]))
+      || (files.length === 77 && !isFishingInterestMigration(files[76]))
       || hash(JSON.stringify(source)) !== predecessorDigest
       || previous.some(f=>hash(f.sql)!==f.checksum) || !trip || !isIndividualTripMigration(trip)) {
     throw new Error('TRIP_SCHEMA_SOURCE_MISMATCH');
@@ -89,11 +98,22 @@ export function fishingRecognitionUpgradePlan(files:readonly Migration[],history
 
 export function fishingSmsUpgradePlan(files:readonly Migration[],history:readonly AppliedMigration[]) {
   const trip=files[75];
-  if(files.length!==76 || !trip || !isFishingSmsMigration(trip)) throw Error('TRIP_SCHEMA_SOURCE_MISMATCH');
+  if(files.length<76 || !trip || !isFishingSmsMigration(trip)) throw Error('TRIP_SCHEMA_SOURCE_MISMATCH');
   const installed=history.at(-1)?.name===trip.name;
   const before=installed ? history.slice(0,-1) : history;
   if(!fishingRecognitionUpgradePlan(files,before).installed || (installed && history.at(-1)?.checksum!==trip.checksum)) {
     throw Error('TRIP_SCHEMA_HISTORY_MISMATCH');
   }
   return {installed,trip};
+}
+
+export function fishingInterestUpgradePlan(files: readonly Migration[], history: readonly AppliedMigration[]) {
+  const trip = files[76];
+  if (files.length !== 77 || !trip || !isFishingInterestMigration(trip)) throw Error('TRIP_SCHEMA_SOURCE_MISMATCH');
+  const installed = history.at(-1)?.name === trip.name;
+  const before = installed ? history.slice(0, -1) : history;
+  if (!fishingSmsUpgradePlan(files, before).installed || (installed && history.at(-1)?.checksum !== trip.checksum)) {
+    throw Error('TRIP_SCHEMA_HISTORY_MISMATCH');
+  }
+  return { installed, trip };
 }
