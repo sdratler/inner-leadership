@@ -60,6 +60,18 @@ async function preauthToken():Promise<string> {
 async function keepFragment(token:string) {
   await send(base,await preauthToken(),{token});
 }
+type ReturnLink = {token:string|null;invite:string|null;invalid:boolean;exchange:Promise<void>|null};
+function readReturnLink():ReturnLink {
+  const values=new URLSearchParams(window.location.hash.slice(1));
+  if (!values.has('invite')) {
+    const token=takeAuthTokenFragment(window.location,window.history);
+    return {token,invite:null,invalid:!token,exchange:null};
+  }
+  window.history.replaceState(null,'',window.location.pathname);
+  const token=values.get('token')??'', invite=values.get('invite')??'';
+  const valid=[...values].length===2 && /^[A-Za-z0-9_-]{43}$/.test(token) && /^[A-Za-z0-9_-]{43}$/.test(invite);
+  return {token:valid?token:null,invite:valid?invite:null,invalid:!valid,exchange:null};
+}
 function errorStep(error:unknown):Step {
   const code = error instanceof Error ? error.message : '';
   if (code === 'UNAUTHENTICATED') return 'login';
@@ -76,66 +88,80 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
   const [attempt,setAttempt] = useState(0);
   const [busy,setBusy] = useState(false);
   const [setupError,setSetupError] = useState(false);
-  const exchange = useRef<Promise<void>|null>(null);
-  const fragment = useRef<string|null>(null);
-  const invalidFragment = useRef(false);
-  const invite = useRef<string|null>(null);
+  const link = useRef<ReturnLink>({token:null,invite:null,invalid:false,exchange:null});
+  const pendingExchange = useRef<Promise<void>|null>(null);
   const setupIntent = useRef<{kind:Step;body:string;id:string}|null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const returnPath=`/${locale}/trips/keys/return`;
   const signInPath=`/${locale}/login?next=${encodeURIComponent(returnPath)}`;
   useEffect(() => {
     let active = true;
-    if (window.location.hash) {
-      const tokens=new URLSearchParams(window.location.hash.slice(1));
-      if(tokens.has('invite')){
-        window.history.replaceState(null,'',window.location.pathname);
-        const token=tokens.get('token')??'', activation=tokens.get('invite')??'';
-        const valid=[...tokens].length===2 && /^[A-Za-z0-9_-]{43}$/.test(token) && /^[A-Za-z0-9_-]{43}$/.test(activation);
-        fragment.current=valid?token:null;invite.current=valid?activation:null;
-      }else fragment.current = takeAuthTokenFragment(window.location,window.history);
-      // Preserve an invalid result through StrictMode's second effect after
-      // the sensitive fragment has already been synchronously removed.
-      invalidFragment.current=!fragment.current;
-    }
-    if (fragment.current && !exchange.current) {
-      exchange.current = keepFragment(fragment.current).then(() => {fragment.current=null;})
-        .catch((error:unknown) => {exchange.current=null;throw error;});
-    }
     async function open() {
-      if(invalidFragment.current)throw new Error('INVALID_REQUEST');
-      await exchange.current;
-      if (invite.current) {
-        if(active)window.location.replace(`/${locale}/login?mode=invite&next=${encodeURIComponent(returnPath)}#token=${invite.current}`);
-        return;
+      // Consume a newly opened link synchronously, including same-document navigation.
+      // StrictMode's repeat mount reuses the parsed result after the address is clean.
+      if (window.location.hash) link.current=readReturnLink();
+      const opened=link.current;
+      const current=()=>active && opened===link.current;
+      try {
+        if (opened.invalid) throw new Error('INVALID_REQUEST');
+        if (opened.token && !opened.exchange) {
+          const token=opened.token;
+          // If the user opened another link mid-request, its proof cookie must be written last.
+          const previous=pendingExchange.current??Promise.resolve();
+          opened.exchange=previous.catch(()=>{}).then(()=>keepFragment(token))
+            .then(()=>{opened.token=null;}).catch((error:unknown)=>{opened.exchange=null;throw error;});
+          pendingExchange.current=opened.exchange;
+        }
+        await opened.exchange;
+        if (!current()) return;
+        if (opened.invite) {
+          window.location.replace(`/${locale}/login?mode=invite&next=${encodeURIComponent(returnPath)}#token=${opened.invite}`);
+          return;
+        }
+        const session = await sessionInfo();
+        if (!current()) return;
+        const result = await send<Details|Saved|{needsHousehold:true}>(base+'/prepare',session.csrfToken,{locale});
+        if (!current()) return;
+        if ('needsHousehold' in result) {setStep('household');return;}
+        setPickup(result.pickupArea);
+        if ('claimed' in result) {setStep('done');return;}
+        setDetails(result);setSelection('');setStep('choose');
+      } catch(error) {
+        // An invalid fragment fails before the first network await.
+        await Promise.resolve();
+        if(current())setStep(errorStep(error));
       }
-      const session = await sessionInfo();
-      const result = await send<Details|Saved|{needsHousehold:true}>(base+'/prepare',session.csrfToken,{locale});
-      if (!active) return;
-      if ('needsHousehold' in result) {setStep('household');return;}
-      setPickup(result.pickupArea);
-      if ('claimed' in result) {setStep('done');return;}
-      setDetails(result);setSelection('');setStep('choose');
     }
-    void open().catch((error:unknown) => {if(active)setStep(errorStep(error));});
-    return () => {active=false;};
+    function onHashChange() {
+      if (!window.location.hash) return;
+      setStep('loading');setBusy(false);setSetupError(false);setDetails(null);setSelection('');setPickup(null);
+      setupIntent.current=null;
+      void open();
+    }
+    window.addEventListener('hashchange',onHashChange);
+    void open();
+    return () => {active=false;window.removeEventListener('hashchange',onHashChange);};
   },[locale,attempt,returnPath]);
   useEffect(() => {if(step !== 'loading')heading.current?.focus();},[step]);
   async function confirm() {
     if (busy || !details || selection !== details.householdId) return;
+    const opened=link.current;
     setBusy(true);
     try {
       const session = await sessionInfo();
+      if(opened!==link.current)return;
       const result = await send<Saved>(base+'/claim',session.csrfToken,{locale,householdId:selection,
         interestRevision:details.interestRevision,householdRevision:details.householdRevision});
+      if(opened!==link.current)return;
       if (result.claimed !== true) throw new Error('UNAVAILABLE');
       setPickup(result.pickupArea);
       setStep('done');
-    } catch(error) {setStep(errorStep(error));}
-    finally {setBusy(false);}
+    } catch(error) {if(opened===link.current)setStep(errorStep(error));}
+    finally {if(opened===link.current)setBusy(false);}
   }
   async function submitSetup(form:HTMLFormElement) {
     if(busy)return;
+    const opened=link.current;
     setBusy(true);setSetupError(false);
     try {
       const fields=new FormData(form);
@@ -149,13 +175,16 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
         setupIntent.current={kind:step,body:encoded,id:crypto.randomUUID()};
       }
       const csrf=step==='register'?await preauthToken():(await sessionInfo()).csrfToken;
+      if(opened!==link.current)return;
       await send(base+(step==='register'?'/register':'/household'),csrf,{...input,operationId:setupIntent.current.id});
+      if(opened!==link.current)return;
       if(step==='register')setStep('registered');
       else {setStep('loading');setAttempt(n=>n+1);}
     }catch(error){
+      if(opened!==link.current)return;
       const outcome=errorStep(error);
       if(outcome==='login'||outcome==='invalid'||outcome==='changed')setStep(outcome);else setSetupError(true);
-    }finally{setBusy(false);}
+    }finally{if(opened===link.current)setBusy(false);}
   }
   return <main className={styles.page} dir={locale==='he'?'rtl':'ltr'} lang={locale}>
     <section className={styles.card}>
