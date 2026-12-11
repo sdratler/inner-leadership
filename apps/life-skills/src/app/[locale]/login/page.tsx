@@ -15,7 +15,8 @@ export async function generateMetadata({params, searchParams}: {
   params: Promise<{locale:string}>; searchParams: Promise<{next?:string | string[]}>;
 }) {
   const {locale} = await params, {next} = await searchParams;
-  const fishing = (next===undefined && hasFishingEntry()) || next === `/${locale}/trips` || next === `/${locale}/trips/owner`;
+  const fishing = (next===undefined && hasFishingEntry()) || next === `/${locale}/trips` ||
+    next === `/${locale}/trips/owner` || next === `/${locale}/trips/keys/return`;
   return {title: fishing ? (locale === 'he' ? 'כניסה לאקדמיה לדיג' : 'Fishing Academy — Sign in') : 'Life Skills — Sign in',
     robots: {index:false,follow:false}};
 }

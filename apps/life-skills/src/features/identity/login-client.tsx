@@ -89,7 +89,8 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
   const requestedReturn = entry.next;
   const callerRef=useRef<string|null>(isTripSiteCaller(entry.chatCaller)?entry.chatCaller:null);
   const [siteCaller,setSiteCaller]=useState<string|null>(isTripSiteCaller(entry.chatCaller)?entry.chatCaller:null);
-  const fishingEntry=requestedReturn===`/${locale}/trips`||requestedReturn===`/${locale}/trips/owner`;
+  const sundayReturn=requestedReturn===`/${locale}/trips/keys/return`;
+  const fishingEntry=sundayReturn||requestedReturn===`/${locale}/trips`||requestedReturn===`/${locale}/trips/owner`;
   const initialMode: Mode = requested === "invite" || requested === "reset" ? requested :
     fishingEntry && requested === "resend" ? "resend" : "login";
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -118,8 +119,8 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
     }
     if (initialMode === "invite" || initialMode === "reset") {
       if(!token.current)token.current = takeAuthTokenFragment(window.location, window.history);
-      if(requestedReturn===`/${locale}/trips`) {
-        const safe=new URLSearchParams({mode:initialMode,next:requestedReturn});
+      if(sundayReturn || requestedReturn===`/${locale}/trips`) {
+        const safe=new URLSearchParams({mode:initialMode,next:requestedReturn!});
         window.history.replaceState(null,'',`/${locale}/login?${safe}`);
       }
       setTokenReady(Boolean(token.current));
@@ -132,7 +133,7 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
         : tripSiteOwnerReturn(locale,current.role,loginReturnDestination(locale, current.role, requestedReturn),callerRef.current);
       if (destination) router.replace(destination);
     }).catch(() => undefined);
-  }, [initialMode, locale, requestedReturn, router, t.token,entry.chatCaller,genericFishingEntry]);
+  }, [initialMode, locale, requestedReturn, router, t.token,entry.chatCaller,genericFishingEntry,sundayReturn]);
 
   async function login(form: FormData) {
     if (busy) return;

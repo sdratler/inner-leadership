@@ -5,6 +5,7 @@ import { tripDatabase } from '../fixtures/individual-trips-database.ts';
 import { StripeTripInvoiceLookup,type VerifiedTripInvoice } from '../../src/features/individual-trips/invoice-provider.ts';
 import { IndividualTripOwnerActions } from '../../src/features/individual-trips/owner-actions.ts';
 import { householdCreditMinor } from '../../src/features/individual-trips/engine.ts';
+import { upcomingSundayDates } from '../../src/features/individual-trips/config.ts';
 import { blindEmail,seal } from '../../src/features/identity/crypto.ts';
 let f:Awaited<ReturnType<typeof tripDatabase>>;
 beforeAll(async()=>{f=await tripDatabase();},25000);afterAll(async()=>{await f?.db.close();});
@@ -36,8 +37,9 @@ it('attaches verified hosted invoices, imports partial stable payment IDs once a
  async function ownerCommand(command:Record<string,unknown>){return trips.execute(owner.actor,{operationId:randomUUID(),expectedRevision:(await trips.read(owner.actor)).revision,...command});}
  const family=await parentCommand({type:'household.create',profile:{guardianName:'Synthetic Parent',phone:'',pickupAreas:['boca'],contactConsent:true,marketingConsent:false}},true);
  const child=await parentCommand({type:'child.save',child:{name:'Synthetic Boy',age:10,mediaUse:false,fishingExperience:'',ownsRod:false}});
- await parentCommand({type:'availability.save',childId:child.id,selection:'any',options:[{date:'2026-12-06',kind:'local',pickupAreas:['boca']}],note:''});
- const departure=await ownerCommand({type:'departure.save',departure:{kind:'local',title:'Synthetic outing',venue:'Synthetic freshwater lake, Boca Raton',desiredChildLimit:10,activityChildLimit:10,sonAttending:true,otherNonpayingChildren:[],transport:{verified:true,totalSeats:15,driverAdults:1,otherAdults:0,vehicleId:'synthetic-vehicle'},ownerResourceId:'synthetic-owner',minimumPaid:1,operationalReady:true,pickupHub:{id:'boca',label:'Synthetic confirmed hub',permissionConfirmed:true},departureAt:'2026-12-06T15:00:00Z',returnAt:'2026-12-06T19:00:00Z',fishingStartAt:'2026-12-06T15:30:00Z',fishingEndAt:'2026-12-06T18:30:00Z',mediaGroup:'no',equipment:'Loaner rod, tackle and bait',water:'Water supplied'}});
+ const departureDate=upcomingSundayDates(f.clock.now(),3)[2]!;
+ await parentCommand({type:'availability.save',childId:child.id,selection:'any',options:[{date:departureDate,kind:'local',pickupAreas:['boca']}],note:''});
+ const departure=await ownerCommand({type:'departure.save',departure:{kind:'local',title:'Synthetic outing',venue:'Synthetic freshwater lake, Boca Raton',desiredChildLimit:10,activityChildLimit:10,sonAttending:true,otherNonpayingChildren:[],transport:{verified:true,totalSeats:15,driverAdults:1,otherAdults:0,vehicleId:'synthetic-vehicle'},ownerResourceId:'synthetic-owner',minimumPaid:1,operationalReady:true,pickupHub:{id:'boca',label:'Synthetic confirmed hub',permissionConfirmed:true},departureAt:departureDate+'T15:00:00Z',returnAt:departureDate+'T19:00:00Z',fishingStartAt:departureDate+'T15:30:00Z',fishingEndAt:departureDate+'T18:30:00Z',mediaGroup:'no',equipment:'Loaner rod, tackle and bait',water:'Water supplied'}});
  const prepared=await ownerCommand({type:'offer.prepare',departureId:departure.id,householdId:family.householdId,childIds:[child.id],ownerNote:''}),offerId=prepared.offerId!;
  await trips.recordManualDelivery(owner.actor,{type:'delivery.record_sent',operationId:randomUUID(),expectedRevision:(await trips.read(owner.actor)).revision,offerId,sentAt:f.clock.now().toISOString()},'Synthetic manual WhatsApp delivery receipt');
  let offer=(await trips.read(owner.actor)).offers[0]!;

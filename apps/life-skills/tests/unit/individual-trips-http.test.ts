@@ -13,7 +13,8 @@ import { PostgresIdentityRateStore } from '../../src/features/identity/rate-stor
 import type { IdentityStore } from '../../src/features/identity/store.ts';
 import type { Actor } from '../../src/features/identity/types.ts';
 import { IndividualTripStore } from '../../src/features/individual-trips/store.ts';
-import { IndividualTripRegistrationService } from '../../src/features/individual-trips/registration-service.ts';
+import { INDIVIDUAL_TRIP_REGISTRATION_VERSION, IndividualTripRegistrationService } from '../../src/features/individual-trips/registration-service.ts';
+import { deliverRegistrationMail } from '../../src/features/individual-trips/registration-mail.ts';
 import { SundayKeysInterestService } from '../../src/features/individual-trips/interest-service.ts';
 import { keysGeneralPlan } from '../fixtures/sunday-keys-plan.ts';
 import { IndividualTripsHttp, tripCookie, type TripHttpDependencies } from '../../src/features/individual-trips/http.ts';
@@ -71,6 +72,57 @@ beforeEach(async () => { now = Date.now(); ownerAction.mockClear(); await db.exe
 afterAll(async () => { try { expect(network).not.toHaveBeenCalled(); await db.close(); } finally { vi.unstubAllGlobals(); } });
 
 describe('Sunday return HTTP boundary',()=>{
+  it('sets up a new adult through the exact inquiry, native activation and independent household confirmation, without children or media',async()=>{
+    const interest=new SundayKeysInterestService(database,config,clock), api=new IndividualTripsHttp({...deps,interest});
+    const email='new-sunday-parent@example.invalid', inquiry=randomUUID(), base='/api/individual-trips/interest/return';
+    await interest.save({...keysGeneralPlan,operationId:inquiry,locale:'he',adultEmail:email,product:'keys_sunday',consent:{reply:true,version:'interest-reply-v1'}},opaqueToken());
+    const [row]=await rows<{link:string}>('SELECT token_ciphertext AS link FROM ls_individual_trips.interest_return_tokens WHERE operation_id=$1',[inquiry]);
+    const initial=new URL(unseal(row!.link,`keys-interest-return:${workspace}:${inquiry}`,config.keyring));
+    const key=new URLSearchParams(initial.hash.slice(1)).get('token')!;
+    const setup={operationId:randomUUID(),displayName:'Synthetic New Parent',locale:'he',email,adultConfirmed:true};
+    async function preauth(path:string,payload:unknown,proof:string) {
+      const a=await auth.preauth();
+      return api.handle(request(path,payload,undefined,{'X-CSRF-Token':a.csrf,Cookie:`__Host-ls-preauth=${a.token}; __Host-ls-keys-interest=${proof}`}));
+    }
+    expect((await preauth(base+'/register',setup,opaqueToken())).status).toBe(202);
+    expect((await preauth(base+'/register',{...setup,email:'different@example.invalid'},key)).status).toBe(202);
+    expect(await count('ls_identity.accounts')).toBe(0);
+    const registered=await preauth(base+'/register',setup,key);
+    const receipt=await body(registered);
+    expect(receipt.data).toEqual({accepted:true});expect(await count('ls_identity.accounts')).toBe(1);
+    expect(await count('ls_individual_trips.memberships')).toBe(0);expect(await count('ls_individual_trips.pending_intakes')).toBe(0);
+    const target='postgresql://synthetic.invalid/never-connected';
+    const bound:IdentityStore={...database,bindDatabaseTarget:expected=>expected===target?bound:null};
+    const env={LS_DATABASE_URL:target,LS_INDIVIDUAL_TRIPS_ENABLED:'true',LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED:'true',LS_SUNDAY_KEYS_INQUIRY_ENABLED:'true',
+      LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ENABLED:'true',LS_INDIVIDUAL_TRIPS_WORKSPACE_ID:workspace,LS_AUTH_EMAIL_ENABLED:'true',LS_AUTH_EMAIL_PROVIDER:'gmail',
+      LS_AUTH_EMAIL_FROM:'office@bneineviimacademy.org',LS_AUTH_GOOGLE_CLIENT_ID:'fixture',LS_AUTH_GOOGLE_CLIENT_SECRET:'fixture',LS_AUTH_GOOGLE_REFRESH_TOKEN:'fixture'};
+    let accessLink='';
+    const delivered=await deliverRegistrationMail({store:bound,config,clock},receipt.requestId,env,
+      {workspaceId:workspace,origin,databaseUrl:target,purpose:INDIVIDUAL_TRIP_REGISTRATION_VERSION},guard=>({nonIdempotent:true,send:async message=>{
+        guard(message);accessLink=message.text.split('\n').find(line=>line.startsWith(origin))??'';
+        return {providerId:'fixture-id'};
+      }}),key);
+    expect(delivered).toBe('sent');
+    const activation=new URL(accessLink);expect(activation.pathname).toBe('/he/trips/keys/return');expect(activation.search).toBe('');
+    const fragments=new URLSearchParams(activation.hash.slice(1));
+    expect(fragments.get('token')).toBe(key);
+    const exchange=await api.handle(await publicRequest({token:fragments.get('token')},{},base));
+    const freshCookie=exchange.headers.get('set-cookie')!.split(';')[0];
+    await auth.consumePasswordToken('invite',fragments.get('invite')!,'synthetic password',randomUUID());
+    const login=await auth.login(email,'synthetic password',(await auth.preauth()).token,randomUUID());
+    const credentials={Cookie:`__Host-ls-session=${login.token}; ${freshCookie}`};
+    const post=(path:string,payload:unknown)=>api.handle(request(base+path,payload,login,credentials));
+    expect((await body(await post('/prepare',{locale:'he'}))).data).toEqual({needsHousehold:true});
+    const form={operationId:randomUUID(),locale:'he',profile:{guardianName:'Synthetic New Parent',phone:'',pickupAreas:[],contactConsent:true,marketingConsent:false},adultConfirmed:true};
+    expect((await post('/household',{...form,profile:{...form.profile,contactConsent:false}})).status).toBe(400);
+    expect((await post('/household',{...form,adultConfirmed:false})).status).toBe(400);
+    expect((await post('/household',form)).status).toBe(200);
+    expect((await post('/household',form)).status).toBe(200);
+    const prepared=(await body<{householdId:string;householdRevision:number;interestRevision:number}>(await post('/prepare',{locale:'he'}))).data!;
+    expect((await body(await post('/claim',{locale:'he',householdId:prepared.householdId,householdRevision:prepared.householdRevision,interestRevision:prepared.interestRevision}))).data).toEqual({claimed:true,pickupArea:null});
+    expect((await trips.read(await sessions.actor(login.token))).households[0]?.children).toEqual([]);
+    expect(await count('ls_individual_trips.memberships')).toBe(1);
+  });
   it('keeps the fragment private across login and accepts only an intentional fresh household claim',async()=>{
     const interest=new SundayKeysInterestService(database,config,clock), api=new IndividualTripsHttp({...deps,interest});
     const parent=await account('parent'), op=randomUUID(), base='/api/individual-trips/interest/return';

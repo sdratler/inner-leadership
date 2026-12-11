@@ -7,7 +7,8 @@ import { SESSION_COOKIE } from '../../lib/security/session.ts';
 import { blindEmail, csrfSecret, TOKEN_PATTERN } from '../identity/crypto.ts';
 import { freshActor } from '../identity/data.ts';
 import type { tripCookie, TripHttpDependencies } from './http.ts';
-import { interestClaimSchema, needsInterestHousehold, sundayReturnCookie, validSetupProof, verifyInterestReturn } from './interest-return.ts';
+import { interestClaimSchema, needsInterestHousehold, verifyInterestReturn } from './interest-return.ts';
+import { sundayReturnCookie, validSetupProof } from './interest-return-proof.ts';
 import { individualTripRegistrationSchema } from './registration-service.ts';
 import { tripProfileSchema } from './contract.ts';
 
@@ -64,7 +65,7 @@ export async function dispatchInterestReturn(path:string, request:Request, reque
   if (!proof) throw new AppError('NOT_FOUND');
   if (path === household) {
     const input=await readJson(request,z.object({locale:z.enum(['en','he']),operationId:z.uuid(),adultConfirmed:z.literal(true),
-      profile:tripProfileSchema.extend({marketingConsent:z.literal(false)})}).strict(),2048);
+      profile:tripProfileSchema.extend({contactConsent:z.literal(true),marketingConsent:z.literal(false)})}).strict(),2048);
     const saved=await deps.trips.execute(actor,{type:'household.create',operationId:input.operationId,expectedRevision:0,profile:input.profile},true,
       async tx=>{
         const current=await freshActor(tx,actor,deps.trips.clock.now());

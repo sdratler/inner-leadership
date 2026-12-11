@@ -1,5 +1,5 @@
 import type { IdentityConfig } from '../identity/config.ts';
-import { canonicalEmail, unseal } from '../identity/crypto.ts';
+import { blindEmail, canonicalEmail, TOKEN_PATTERN, unseal } from '../identity/crypto.ts';
 import { lockWorkspace } from '../identity/data.ts';
 import { one, type IdentityStore } from '../identity/store.ts';
 import type { IdentityClock, Locale, WorkspaceId } from '../identity/types.ts';
@@ -8,6 +8,8 @@ import { scheduleResetDelivery } from '../../providers/email/reset-delivery.ts';
 import { GmailAuthTransport, parseGmailAuthConfig } from '../../providers/email/gmail.ts';
 import type { AuthEmailMessage, AuthEmailTransport } from '../../providers/email/transport.ts';
 import { INDIVIDUAL_TRIP_REGISTRATION_VERSION } from './registration-service.ts';
+import { sundayReturnCookie, validSetupProof } from './interest-return-proof.ts';
+import { sundayKeysInquiryEnabled } from './sunday-keys-release.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type RegistrationMailState = 'queued' | 'suppressed' | 'sent' | 'unknown' | 'failed' | 'canceled';
@@ -42,10 +44,11 @@ function admitted(runtime: RegistrationMailRuntime, env: Env, admission: Registr
  * The receipt is conservatively terminal before network; a crash or unknown
  * provider result can never cause this adapter to send it again. */
 export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, requestId: string, env: Env,
-  admission: RegistrationMailAdmission | null, createTransport?: RegistrationTransportFactory): Promise<RegistrationMailState> {
+  admission: RegistrationMailAdmission | null, createTransport?: RegistrationTransportFactory, interestToken?:string): Promise<RegistrationMailState> {
   if (!UUID.test(requestId)) return 'suppressed';
   const store = admitted(runtime, env, admission);
   if (!store) return 'suppressed';
+  if (interestToken !== undefined && (!TOKEN_PATTERN.test(interestToken) || !sundayKeysInquiryEnabled(env))) return 'suppressed';
   const receipt = await store.transaction(async tx => {
     await lockWorkspace(tx, runtime.config.workspaceId);
     const row = await one<ReceiptRow>(tx, `SELECT r.delivery_state AS state,r.outbox_id AS "outboxId",r.account_id AS "accountId",
@@ -56,6 +59,9 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
       WHERE r.workspace_id=$1 AND r.request_id=$2 AND r.version=$3 FOR UPDATE OF r`,
     [runtime.config.workspaceId, requestId, INDIVIDUAL_TRIP_REGISTRATION_VERSION]);
     if (!row || row.state !== 'queued') return row;
+    if (interestToken && (!row.emailCiphertext || !row.accountId || !row.locale || !await validSetupProof(tx,
+      runtime.config.workspaceId,interestToken,row.locale,blindEmail(unseal(row.emailCiphertext,
+        `email:${runtime.config.workspaceId}:${row.accountId}`,runtime.config.keyring),runtime.config.lookupKey)))) return null;
     const state: RegistrationMailState = row.outboxState === 'sent' ? 'sent' : row.outboxState === 'canceled' ? 'canceled' :
       row.outboxState !== 'queued' || !row.emailCiphertext ? 'failed' : 'unknown';
     await tx.query(`UPDATE ls_individual_trips.registration_receipts SET delivery_state=$3,updated_at=$4
@@ -71,7 +77,7 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
     const recipient = canonicalEmail(unseal(receipt.emailCiphertext,
       `email:${runtime.config.workspaceId}:${receipt.accountId}`, runtime.config.keyring));
     const beforeMessageSend = (message: AuthEmailMessage) => {
-      if (!admitted(runtime, env, admission) || message.idempotencyKey !== `ls-auth-${receipt.outboxId}` ||
+      if (!admitted(runtime, env, admission) || (interestToken && !sundayKeysInquiryEnabled(env)) || message.idempotencyKey !== `ls-auth-${receipt.outboxId}` ||
           message.to !== recipient || message.from !== from) throw new Error('REGISTRATION_MAIL_SCOPE_DENIED');
       attempted = true;
     };
@@ -86,7 +92,13 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
       const link = new URL(line);
       if (link.origin !== runtime.config.origin || link.pathname !== '/auth/invite' || link.search ||
           !/^#token=[A-Za-z0-9_-]{43}$/.test(link.hash)) throw new Error('REGISTRATION_INVITE_LINK_INVALID');
-      link.pathname = `/${receipt.locale}/login`; link.search = new URLSearchParams({mode:'invite',next:`/${receipt.locale}/trips`}).toString();
+      if (interestToken) {
+        const invite = link.hash.slice('#token='.length);
+        link.pathname = `/${receipt.locale}/trips/keys/return`;
+        link.hash = new URLSearchParams({token:interestToken,invite}).toString();
+      } else {
+        link.pathname = `/${receipt.locale}/login`; link.search = new URLSearchParams({mode:'invite',next:`/${receipt.locale}/trips`}).toString();
+      }
       const he = receipt.locale === 'he';
       const content = {
         ...message,
@@ -94,6 +106,9 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
         text: he ? `השתמשו בקישור כדי לבחור סיסמה לחשבון ההורה באקדמיה לדיג.\n\n${link.href}\n\nלאחר מכן היכנסו כדי לראות ולאשר את פרטי ההרשמה שמילאתם. הקישור תקף ל־24 שעות. אם פג תוקפו, בחרו בשליחת קישור חדש. אין להעביר הודעה זו. אם לא ביקשתם קישור, אפשר להתעלם מההודעה.` :
           `Use this link to choose a password for your Fishing Academy parent account.\n\n${link.href}\n\nThen sign in to review your registration or manage your family’s trip requests. This link expires in 24 hours. If it expires, choose “Resend link” on the sign-in page. Keep this email private. If you did not request it, you can ignore it.`,
       };
+      if(interestToken) content.text = he
+        ? `פתחו את הקישור הפרטי כדי לבחור סיסמה ולהיכנס לחשבון המשפחתי עבור בקשת הדיג ביום ראשון. הקישור תקף ל־24 שעות. אין להעביר אותו.\n\n${link.href}`
+        : `Open this private link to choose a password and sign in for your Sunday fishing inquiry. The link expires in 24 hours. Please keep it private.\n\n${link.href}`;
       return provider.send(content);
     } };
     const result = await dispatchOneAuthMail(store, runtime.config, runtime.clock, transport, from, receipt.outboxId);
@@ -112,8 +127,15 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
 export async function scheduleRegistrationDelivery(request: Request, response: Response, runtime: RegistrationMailRuntime,
   env: Env, schedule: Schedule, admission: RegistrationMailAdmission | null): Promise<void> {
   const store = admitted(runtime, env, admission), url = new URL(request.url);
+  const sundaySetup=url.pathname==='/api/individual-trips/interest/return/register';
   if (!store || request.method !== 'POST' || response.status !== 202 || url.origin !== runtime.config.origin ||
-      !['/api/individual-trips/register','/api/individual-trips/resend'].includes(url.pathname)) return;
+      !(sundaySetup || ['/api/individual-trips/register','/api/individual-trips/resend'].includes(url.pathname))) return;
+  let interestToken:string|undefined;
+  if(sundaySetup){
+    const cookies=(request.headers.get('cookie')??'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(sundayReturnCookie+'='));
+    interestToken=cookies.length===1?cookies[0]!.slice(sundayReturnCookie.length+1):undefined;
+    if(!interestToken || !TOKEN_PATTERN.test(interestToken) || !sundayKeysInquiryEnabled(env))return;
+  }
   let body: unknown;
   try { body = await response.clone().json(); } catch { return; }
   if (!body || typeof body !== 'object') return;
@@ -123,10 +145,10 @@ export async function scheduleRegistrationDelivery(request: Request, response: R
   // The accepted operation queued at most one purpose. Each worker can claim
   // only its own record with this exact request ID on the admitted database.
   let reset: (()=>Promise<void>) | undefined;
-  await scheduleResetDelivery(request,response,{...runtime,store},env,work=>{reset=work;});
+  if(!sundaySetup)await scheduleResetDelivery(request,response,{...runtime,store},env,work=>{reset=work;});
   schedule(async () => {
     try {
-      const invite=await deliverRegistrationMail(runtime, requestId, env, admission);
+      const invite=await deliverRegistrationMail(runtime, requestId, env, admission,undefined,interestToken);
       if(invite==='suppressed') await reset?.();
     }
     catch { console.error('FISHING_REGISTRATION_DELIVERY_UNCERTAIN'); }

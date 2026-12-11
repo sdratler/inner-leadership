@@ -3,13 +3,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '../../lib/locale.ts';
 import { sessionInfo, takeAuthTokenFragment } from '../identity/client.ts';
 import styles from '../identity/login-client.module.css';
+import returnStyles from './interest-return.module.css';
 import { sundayPickupLabels, sundayInquiryCopy } from './sunday-inquiry-copy.ts';
 
 const wording = {
   en: {
     title:'Your Sunday fishing inquiry', wait:'Opening your private link…',
     signIn:'Sign in with the email account you used for this inquiry.', signInAction:'Sign in',
-    setup:'New to Fishing Academy?', familySetup:'Set up your family account', familyHint:'After setting up your family, open this private link again.',
+    setup:'New to Fishing Academy?', familySetup:'Set up my parent account', familyHint:'Use the same email address as your Sunday inquiry.',
+    name:'Parent or guardian name', email:'Email', phone:'Phone (optional)', adult:'I am an adult parent or guardian and choose to create my Fishing account.',
+    registered:'If your address is eligible, check your email for the private activation link. If you already have an account, sign in.',
+    household:'Create my Fishing household', householdHint:'Create your household before choosing where to attach this inquiry.',
+    join:'I choose to create a private Fishing household for this account.', contactConsent:'I allow contact about my Fishing Academy account and requests.',
     select:'Choose the Fishing household for this inquiry.', selectLabel:'Household', empty:'Choose a household',
     confirm:'Attach inquiry to this household', saved:'Your Sunday inquiry is attached to your household.',
     note:'No seat is reserved and there is no charge.', trips:'Open family trips',
@@ -20,7 +25,11 @@ const wording = {
   he: {
     title:'הבקשה שלכם לדיג ביום ראשון', wait:'הקישור הפרטי נפתח…',
     signIn:'היכנסו עם כתובת הדוא״ל ששימשה לשליחת הבקשה.', signInAction:'כניסה לחשבון',
-    setup:'חדשים באקדמיה לדיג?', familySetup:'הגדרת חשבון משפחתי', familyHint:'לאחר הגדרת החשבון המשפחתי, פתחו שוב את הקישור הפרטי.',
+    setup:'חדשים באקדמיה לדיג?', familySetup:'פתיחת חשבון הורה', familyHint:'השתמשו בכתובת הדוא״ל שמסרתם בבקשה לדיג ביום ראשון.',
+    name:'שם ההורה או האפוטרופוס', email:'דוא״ל', phone:'טלפון (לא חובה)', adult:'אני הורה או אפוטרופוס בגיר ומבקש לפתוח חשבון באקדמיה לדיג.',
+    registered:'אם הכתובת מתאימה, חפשו בדוא״ל קישור הפעלה פרטי. אם כבר יש לכם חשבון, היכנסו אליו.',
+    household:'יצירת משק הבית שלי באקדמיה לדיג', householdHint:'צרו משק בית לפני בחירת המשפחה שאליה תשויך הבקשה.',
+    join:'ברצוני ליצור משק בית פרטי באקדמיה לדיג עבור החשבון הזה.', contactConsent:'אני מסכים/ה ליצירת קשר לגבי חשבון האקדמיה לדיג והבקשות שלי.',
     select:'בחרו את המשפחה שאליה תשויך הבקשה.', selectLabel:'משפחה', empty:'בחירת משפחה',
     confirm:'שיוך הבקשה למשפחה שבחרתם', saved:'הבקשה לדיג ביום ראשון שויכה למשפחה שלכם.',
     note:'לא נשמר מקום ואין חיוב.', trips:'לטיולים המשפחתיים',
@@ -32,7 +41,7 @@ const wording = {
 type Pickup = keyof typeof sundayPickupLabels | null;
 type Details = {householdId:string;householdName:string;householdRevision:number;interestRevision:number;pickupArea:Pickup};
 type Saved = {claimed:true;pickupArea:Pickup};
-type Step = 'loading'|'login'|'choose'|'done'|'invalid'|'error'|'changed';
+type Step = 'loading'|'login'|'register'|'registered'|'household'|'choose'|'done'|'invalid'|'error'|'changed';
 const base = '/api/individual-trips/interest/return';
 async function send<T>(path:string, csrf:string, body:unknown):Promise<T> {
   const response = await fetch(path, {method:'POST', credentials:'same-origin', cache:'no-store',
@@ -42,11 +51,14 @@ async function send<T>(path:string, csrf:string, body:unknown):Promise<T> {
   if (!response.ok || envelope.ok !== true) throw new Error(String(envelope.error?.code ?? 'UNAVAILABLE'));
   return envelope.data as T;
 }
-async function keepFragment(token:string) {
+async function preauthToken():Promise<string> {
   const csrf = await fetch('/api/identity/csrf',{cache:'no-store',credentials:'same-origin',redirect:'error',referrerPolicy:'no-referrer'});
   const envelope = await csrf.json();
   if (!csrf.ok || typeof envelope.data?.csrfToken !== 'string') throw new Error('UNAVAILABLE');
-  await send(base,envelope.data.csrfToken,{token});
+  return envelope.data.csrfToken;
+}
+async function keepFragment(token:string) {
+  await send(base,await preauthToken(),{token});
 }
 function errorStep(error:unknown):Step {
   const code = error instanceof Error ? error.message : '';
@@ -63,13 +75,26 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
   const [pickup,setPickup] = useState<Pickup>(null);
   const [attempt,setAttempt] = useState(0);
   const [busy,setBusy] = useState(false);
+  const [setupError,setSetupError] = useState(false);
   const exchange = useRef<Promise<void>|null>(null);
   const fragment = useRef<string|null>(null);
+  const invite = useRef<string|null>(null);
+  const setupIntent = useRef<{kind:Step;body:string;id:string}|null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const returnPath=`/${locale}/trips/keys/return`;
+  const signInPath=`/${locale}/login?next=${encodeURIComponent(returnPath)}`;
   useEffect(() => {
     let active = true;
     if (window.location.hash) {
-      fragment.current = takeAuthTokenFragment(window.location,window.history);
+      const tokens=new URLSearchParams(window.location.hash.slice(1));
+      if(tokens.has('invite')){
+        window.history.replaceState(null,'',window.location.pathname);
+        const token=tokens.get('token')??'', activation=tokens.get('invite')??'';
+        if([...tokens].length!==2 || !/^[A-Za-z0-9_-]{43}$/.test(token) || !/^[A-Za-z0-9_-]{43}$/.test(activation)){
+          setStep('invalid');return;
+        }
+        fragment.current=token;invite.current=activation;
+      }else fragment.current = takeAuthTokenFragment(window.location,window.history);
       if (!fragment.current) {setStep('invalid');return;}
     }
     if (fragment.current && !exchange.current) {
@@ -78,16 +103,21 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
     }
     async function open() {
       await exchange.current;
+      if (invite.current) {
+        if(active)window.location.replace(`/${locale}/login?mode=invite&next=${encodeURIComponent(returnPath)}#token=${invite.current}`);
+        return;
+      }
       const session = await sessionInfo();
-      const result = await send<Details|Saved>(base+'/prepare',session.csrfToken,{locale});
+      const result = await send<Details|Saved|{needsHousehold:true}>(base+'/prepare',session.csrfToken,{locale});
       if (!active) return;
+      if ('needsHousehold' in result) {setStep('household');return;}
       setPickup(result.pickupArea);
       if ('claimed' in result) {setStep('done');return;}
       setDetails(result);setSelection('');setStep('choose');
     }
     void open().catch((error:unknown) => {if(active)setStep(errorStep(error));});
     return () => {active=false;};
-  },[locale,attempt]);
+  },[locale,attempt,returnPath]);
   useEffect(() => {if(step !== 'loading')heading.current?.focus();},[step]);
   async function confirm() {
     if (busy || !details || selection !== details.householdId) return;
@@ -102,22 +132,57 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
     } catch(error) {setStep(errorStep(error));}
     finally {setBusy(false);}
   }
+  async function submitSetup(form:HTMLFormElement) {
+    if(busy)return;
+    setBusy(true);setSetupError(false);
+    try {
+      const fields=new FormData(form);
+      const name=String(fields.get('name')??'').trim();
+      const area=String(fields.get('area')??'');
+      const input=step==='register'?{displayName:name,email:String(fields.get('email')??'').trim(),adultConfirmed:fields.has('adult'),locale}:
+        {profile:{guardianName:name,phone:String(fields.get('phone')??'').trim(),pickupAreas:area?[area]:[],
+          contactConsent:fields.has('contactConsent'),marketingConsent:false},adultConfirmed:fields.has('adult'),locale};
+      const encoded=JSON.stringify(input);
+      if(!setupIntent.current || setupIntent.current.kind!==step || setupIntent.current.body!==encoded){
+        setupIntent.current={kind:step,body:encoded,id:crypto.randomUUID()};
+      }
+      const csrf=step==='register'?await preauthToken():(await sessionInfo()).csrfToken;
+      await send(base+(step==='register'?'/register':'/household'),csrf,{...input,operationId:setupIntent.current.id});
+      if(step==='register')setStep('registered');
+      else {setStep('loading');setAttempt(n=>n+1);}
+    }catch(error){
+      const outcome=errorStep(error);
+      if(outcome==='login'||outcome==='invalid'||outcome==='changed')setStep(outcome);else setSetupError(true);
+    }finally{setBusy(false);}
+  }
   return <main className={styles.page} dir={locale==='he'?'rtl':'ltr'} lang={locale}>
     <section className={styles.card}>
-      <form onSubmit={event=>{event.preventDefault();void confirm();}}>
+      <form onSubmit={event=>{event.preventDefault();if(step==='register'||step==='household')void submitSetup(event.currentTarget);else void confirm();}}>
         <h1 ref={heading} tabIndex={-1}>{t.title}</h1>
         {step==='loading' && <p role="status">{t.wait}</p>}
-        {step==='login' && <>
-          <p>{t.signIn}</p><a className={styles.signupLink} href={`/${locale}/login?next=${encodeURIComponent('/'+locale+'/trips/keys/return')}`}>{t.signInAction}</a>
+        {(step==='login'||step==='registered') && <>
+          <p>{step==='login'?t.signIn:t.registered}</p><a className={styles.signupLink} href={signInPath}>{t.signInAction}</a>
         </>}
-        {(step==='login'||step==='invalid') && <>
-          {step==='invalid' && <p role="alert">{t.unavailable}</p>}
-          <div className={styles.signup}><h2>{t.setup}</h2><p>{t.familyHint}</p>
-            <a className={styles.signupLink} href={`/${locale}/trips`}>{t.familySetup}</a></div>
+        {step==='invalid' && <p role="alert">{t.unavailable}</p>}
+        {step==='login' && <div className={styles.signup}><h2>{t.setup}</h2>
+          <button type="button" className={styles.secondary} onClick={()=>setStep('register')}>{t.familySetup}</button></div>}
+        {(step==='register'||step==='household') && <>
+          <p>{step==='register'?t.familyHint:t.householdHint}</p>
+          <label>{t.name}<input type="text" name="name" autoComplete="name" maxLength={120} required/></label>
+          {step==='register'?<label>{t.email}<input type="email" name="email" dir="ltr" autoComplete="email" maxLength={254} required/></label>:<>
+            <label>{t.phone}<input type="tel" name="phone" dir="ltr" autoComplete="tel" maxLength={40}/></label>
+            <label>{sundayInquiryCopy[locale].pickup}<select name="area" className={returnStyles.choice}>
+              <option value="">{sundayInquiryCopy[locale].noPreference}</option>
+              {Object.entries(sundayPickupLabels).map(([id,label])=><option key={id} value={id}>{label[locale]}</option>)}</select></label>
+            <label className={returnStyles.check}><input name="contactConsent" type="checkbox" required/>{t.contactConsent}</label>
+          </>}
+          <label className={returnStyles.check}><input name="adult" type="checkbox" required/>{step==='register'?t.adult:t.join}</label>
+          {setupError&&<p role="alert">{t.network}</p>}
+          <button type="submit" disabled={busy}>{step==='register'?t.familySetup:t.household}</button>
         </>}
         {step==='choose' && details && <>
           <p>{t.select}</p>{pickup && <p>{sundayInquiryCopy[locale].pickup} · <bdi>{sundayPickupLabels[pickup][locale]}</bdi></p>}<label>{t.selectLabel}
-            <select required style={{minHeight:48,font:'inherit',maxWidth:'100%'}} value={selection} onChange={e=>setSelection(e.target.value)}>
+            <select required className={returnStyles.choice} value={selection} onChange={e=>setSelection(e.target.value)}>
               <option value="">{t.empty}</option><option value={details.householdId}>{details.householdName}</option>
             </select></label>
           <p>{t.note}</p><button type="submit" disabled={busy||selection!==details.householdId}>{t.confirm}</button>
