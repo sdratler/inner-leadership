@@ -72,7 +72,7 @@ beforeEach(async () => { now = Date.now(); ownerAction.mockClear(); await db.exe
 afterAll(async () => { try { expect(network).not.toHaveBeenCalled(); await db.close(); } finally { vi.unstubAllGlobals(); } });
 
 describe('Sunday return HTTP boundary',()=>{
-  it('sets up a new adult through the exact inquiry, native activation and independent household confirmation, without children or media',async()=>{
+  it.each([false,true])('sets up a new adult through native activation, gated at final send (revoked: %s)',async revoke=>{
     const interest=new SundayKeysInterestService(database,config,clock), api=new IndividualTripsHttp({...deps,interest});
     const email='new-sunday-parent@example.invalid', inquiry=randomUUID(), base='/api/individual-trips/interest/return';
     await interest.save({...keysGeneralPlan,operationId:inquiry,locale:'he',adultEmail:email,product:'keys_sunday',consent:{reply:true,version:'interest-reply-v1'}},opaqueToken());
@@ -96,12 +96,17 @@ describe('Sunday return HTTP boundary',()=>{
     const env={LS_DATABASE_URL:target,LS_INDIVIDUAL_TRIPS_ENABLED:'true',LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED:'true',LS_SUNDAY_KEYS_INQUIRY_ENABLED:'true',
       LS_INDIVIDUAL_TRIPS_REGISTRATION_EMAIL_ENABLED:'true',LS_INDIVIDUAL_TRIPS_WORKSPACE_ID:workspace,LS_AUTH_EMAIL_ENABLED:'true',LS_AUTH_EMAIL_PROVIDER:'gmail',
       LS_AUTH_EMAIL_FROM:'office@bneineviimacademy.org',LS_AUTH_GOOGLE_CLIENT_ID:'fixture',LS_AUTH_GOOGLE_CLIENT_SECRET:'fixture',LS_AUTH_GOOGLE_REFRESH_TOKEN:'fixture'};
-    let accessLink='';
+    let accessLink='', allowed=true;
+    const registrationAdmission={workspaceId:workspace,origin,databaseUrl:target,purpose:INDIVIDUAL_TRIP_REGISTRATION_VERSION} as const;
+    expect(await deliverRegistrationMail({store:bound,config,clock},receipt.requestId,env,registrationAdmission,
+      ()=>{throw Error('Suppressed before constructing a sender');},{token:key,allowed:()=>false})).toBe('suppressed');
     const delivered=await deliverRegistrationMail({store:bound,config,clock},receipt.requestId,env,
-      {workspaceId:workspace,origin,databaseUrl:target,purpose:INDIVIDUAL_TRIP_REGISTRATION_VERSION},guard=>({nonIdempotent:true,send:async message=>{
+      registrationAdmission,guard=>({nonIdempotent:true,send:async message=>{
+        if(revoke)allowed=false; // A release was revoked after scheduling but before the irreversible send.
         guard(message);accessLink=message.text.split('\n').find(line=>line.startsWith(origin))??'';
         return {providerId:'fixture-id'};
-      }}),key);
+      }}),{token:key,allowed:()=>allowed});
+    if(revoke){expect(delivered).toBe('failed');expect(accessLink).toBe('');return;}
     expect(delivered).toBe('sent');
     const activation=new URL(accessLink);expect(activation.pathname).toBe('/he/trips/keys/return');expect(activation.search).toBe('');
     const fragments=new URLSearchParams(activation.hash.slice(1));
@@ -160,6 +165,32 @@ describe('individual trips HTTP native-session boundary', () => {
   });
 
   // This cross-runtime check requires the binary from npm run build:keys-interest.
+  it.skipIf(process.env.CI !== 'true' && process.env.LS_TEST_KEYS_GO_INTEGRATION !== 'true')('keeps a full Sunday campaign or inbox quota from blocking native parent registration and resend', async () => {
+    const observed: string[] = [], atLimit = new Map<string, number>();
+    const limits = { async consume(key: string, windowMs: number) {
+      observed.push(key);
+      return { count: atLimit.get(key) ?? 1, retryAfterMs: windowMs };
+    } };
+    const interest = new SundayKeysInterestService(database,config,clock);
+    const api = new IndividualTripsHttp({...deps,limits,interest});
+    const email = 'synthetic-limit@example.invalid';
+    const interestPath = '/api/individual-trips/interest';
+    const input = {operationId:randomUUID(),product:'keys_sunday',locale:'en',adultEmail:email,
+      consent:{reply:true,version:'interest-reply-v1'}};
+    const send = async (path:string, payload:unknown) => api.handle(await publicRequest(payload,{},path));
+    expect((await send(interestPath,input)).status).toBe(202);
+    expect(observed).toHaveLength(2);
+    const [campaignKey,emailKey] = observed;
+    expect(campaignKey).not.toBe(emailKey);
+    for (const [key,count] of [[campaignKey!,31],[emailKey!,6]] as const) {
+      atLimit.clear();
+      atLimit.set(key,count);
+      expect((await send(interestPath,input)).status).toBe(429);
+      expect((await send('/api/individual-trips/register',registrationInput(email))).status).toBe(202);
+      expect((await send('/api/individual-trips/resend',{operationId:randomUUID(),email,locale:'en'})).status).toBe(202);
+    }
+  });
+
   it.skipIf(process.env.CI !== 'true' && process.env.LS_TEST_KEYS_GO_INTEGRATION !== 'true')('commits a real Go-validated inquiry and reads it in an independent owner session', async () => {
     const collected: string[] = [];
     const interest = new SundayKeysInterestService(database, config, clock, id => collected.push(id));

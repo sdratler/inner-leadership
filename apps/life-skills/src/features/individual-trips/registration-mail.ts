@@ -23,6 +23,7 @@ export interface RegistrationMailAdmission {
 }
 type Env = Readonly<Record<string, string | undefined>>;
 type Schedule = (callback: () => Promise<void>) => void;
+type SundayRegistrationMail = { token: string; allowed: () => boolean };
 export type RegistrationTransportFactory = (beforeMessageSend: (message: AuthEmailMessage) => void) => AuthEmailTransport;
 interface ReceiptRow {
   state: RegistrationMailState; outboxId: string | null; accountId: string | null;
@@ -44,11 +45,12 @@ function admitted(runtime: RegistrationMailRuntime, env: Env, admission: Registr
  * The receipt is conservatively terminal before network; a crash or unknown
  * provider result can never cause this adapter to send it again. */
 export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, requestId: string, env: Env,
-  admission: RegistrationMailAdmission | null, createTransport?: RegistrationTransportFactory, interestToken?:string): Promise<RegistrationMailState> {
+  admission: RegistrationMailAdmission | null, createTransport?: RegistrationTransportFactory, sunday?:SundayRegistrationMail): Promise<RegistrationMailState> {
   if (!UUID.test(requestId)) return 'suppressed';
   const store = admitted(runtime, env, admission);
   if (!store) return 'suppressed';
-  if (interestToken !== undefined && (!TOKEN_PATTERN.test(interestToken) || !sundayKeysInquiryEnabled(env))) return 'suppressed';
+  const interestToken=sunday?.token;
+  if (sunday && (!TOKEN_PATTERN.test(sunday.token) || !sundayKeysInquiryEnabled(env) || !sunday.allowed())) return 'suppressed';
   const receipt = await store.transaction(async tx => {
     await lockWorkspace(tx, runtime.config.workspaceId);
     const row = await one<ReceiptRow>(tx, `SELECT r.delivery_state AS state,r.outbox_id AS "outboxId",r.account_id AS "accountId",
@@ -77,7 +79,7 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
     const recipient = canonicalEmail(unseal(receipt.emailCiphertext,
       `email:${runtime.config.workspaceId}:${receipt.accountId}`, runtime.config.keyring));
     const beforeMessageSend = (message: AuthEmailMessage) => {
-      if (!admitted(runtime, env, admission) || (interestToken && !sundayKeysInquiryEnabled(env)) || message.idempotencyKey !== `ls-auth-${receipt.outboxId}` ||
+      if (!admitted(runtime, env, admission) || (sunday && (!sundayKeysInquiryEnabled(env) || !sunday.allowed())) || message.idempotencyKey !== `ls-auth-${receipt.outboxId}` ||
           message.to !== recipient || message.from !== from) throw new Error('REGISTRATION_MAIL_SCOPE_DENIED');
       attempted = true;
     };
@@ -125,16 +127,17 @@ export async function deliverRegistrationMail(runtime: RegistrationMailRuntime, 
 /** Call only after the public handler has accepted its CSRF/rate-limited POST.
  * Scheduling is opt-in and requires the separate server-owned admission. */
 export async function scheduleRegistrationDelivery(request: Request, response: Response, runtime: RegistrationMailRuntime,
-  env: Env, schedule: Schedule, admission: RegistrationMailAdmission | null): Promise<void> {
+  env: Env, schedule: Schedule, admission: RegistrationMailAdmission | null, sundayMailAllowed?:()=>boolean): Promise<void> {
   const store = admitted(runtime, env, admission), url = new URL(request.url);
   const sundaySetup=url.pathname==='/api/individual-trips/interest/return/register';
   if (!store || request.method !== 'POST' || response.status !== 202 || url.origin !== runtime.config.origin ||
       !(sundaySetup || ['/api/individual-trips/register','/api/individual-trips/resend'].includes(url.pathname))) return;
-  let interestToken:string|undefined;
+  let sunday:SundayRegistrationMail|undefined;
   if(sundaySetup){
     const cookies=(request.headers.get('cookie')??'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(sundayReturnCookie+'='));
-    interestToken=cookies.length===1?cookies[0]!.slice(sundayReturnCookie.length+1):undefined;
-    if(!interestToken || !TOKEN_PATTERN.test(interestToken) || !sundayKeysInquiryEnabled(env))return;
+    const token=cookies.length===1?cookies[0]!.slice(sundayReturnCookie.length+1):undefined;
+    if(!token || !TOKEN_PATTERN.test(token) || !sundayKeysInquiryEnabled(env) || !sundayMailAllowed?.())return;
+    sunday={token,allowed:sundayMailAllowed};
   }
   let body: unknown;
   try { body = await response.clone().json(); } catch { return; }
@@ -148,7 +151,7 @@ export async function scheduleRegistrationDelivery(request: Request, response: R
   if(!sundaySetup)await scheduleResetDelivery(request,response,{...runtime,store},env,work=>{reset=work;});
   schedule(async () => {
     try {
-      const invite=await deliverRegistrationMail(runtime, requestId, env, admission,undefined,interestToken);
+      const invite=await deliverRegistrationMail(runtime, requestId, env, admission,undefined,sunday);
       if(invite==='suppressed') await reset?.();
     }
     catch { console.error('FISHING_REGISTRATION_DELIVERY_UNCERTAIN'); }

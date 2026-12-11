@@ -43,6 +43,7 @@ type Identity = { config: IdentityConfig; store: IdentityStore };
 type Availability = 'disabled' | 'unavailable' | 'configured';
 export interface TripProviderConfiguration {
   interestMail?: (operationId:string)=>ReturnType<typeof deliverSundayInterestMail>;
+  interestMailAllowed?: ()=>boolean;
   effectStore: IdentityStore | null;
   registrationAdmission: RegistrationMailAdmission | null;
   operationalAdmission: TripOperationalMailAdmission | null;
@@ -113,6 +114,7 @@ export function tripProviderConfiguration(identity: Identity, config: TripRuntim
       };
       result.interestMail=operationId=>deliverSundayInterestMail(identity.config,operationId,gmail.from,currentStore,
         guard=>new GmailAuthTransport(gmail,providerFetch,'JLFA Office',guard));
+      result.interestMailAllowed=()=>currentStore()!==null;
       result.effectStore??=store;
     } catch { /* A missing or mismatched Sunday-mail admission holds only this purpose. */ }
   }

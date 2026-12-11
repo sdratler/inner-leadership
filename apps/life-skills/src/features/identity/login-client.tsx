@@ -108,8 +108,8 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
 
   function openRecovery() {
     token.current = null; setTokenReady(false); setStatus(""); setResetAccepted(false);
-    setMode(fishingParentEntry ? "resend" : "forgot");
-    if(fishingParentEntry) window.history.replaceState(null,'',`/${locale}/login?mode=resend&next=${encodeURIComponent(requestedReturn!)}`);
+    setMode(fishingParentEntry || sundayReturn ? "resend" : "forgot");
+    if(fishingParentEntry || sundayReturn) window.history.replaceState(null,'',`/${locale}/login?mode=resend&next=${encodeURIComponent(requestedReturn!)}`);
   }
 
   useEffect(() => {
@@ -233,9 +233,11 @@ export function LoginClient({ locale, genericFishingEntry=false }: { locale: Loc
         <button disabled={busy || !hydrated} type="submit">{busy ? t.working : t.signIn}</button>
         <button className={styles.secondary} disabled={busy || !hydrated} type="button" onClick={() => { setPasswordVisible(false); setMode("forgot"); setStatus(""); }}>{t.forgot}</button>
         {genericFishingEntry && <Link className={styles.secondary} href={`/${locale}/login?mode=resend&next=${encodeURIComponent('/'+locale+'/trips')}`}>{resendLabel}</Link>}
-        {fishingParentEntry && <button className={styles.secondary} type="button" disabled={busy || !hydrated} onClick={openRecovery}>{resendLabel}</button>}
+        {(fishingParentEntry || sundayReturn) && <button className={styles.secondary} type="button" disabled={busy || !hydrated} onClick={openRecovery}>{resendLabel}</button>}
       </form>}
       <p className={styles.status} role="status" aria-live="polite">{status}</p>
+      {sundayReturn && (mode==='resend'||(mode==='invite'&&status)) && <Link className={styles.signupLink}
+        href={`/${locale}/florida/trips/keys`}>{locale==='he'?'בקשת קישור חדש לבירור על יום ראשון':'Request a new Sunday inquiry link'}</Link>}
       {mode !== "invite" && mode !== "reset" && <Link className={styles.language} href={fishingEntry&&requestedReturn===`/${locale}/trips/owner`&&isTripSiteCaller(siteCaller)
         ?tripSiteOwnerLoginHref(language,siteCaller):`/${language}/login${fishingEntry?'?next='+encodeURIComponent(`/${language}/trips${requestedReturn!.endsWith('/owner')?'/owner':''}`)+(mode==='resend'?'&mode=resend':''):''}`}>{language === "he" ? "עברית" : "English"}</Link>}
     </section>

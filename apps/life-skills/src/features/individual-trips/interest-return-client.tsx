@@ -78,6 +78,7 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
   const [setupError,setSetupError] = useState(false);
   const exchange = useRef<Promise<void>|null>(null);
   const fragment = useRef<string|null>(null);
+  const invalidFragment = useRef(false);
   const invite = useRef<string|null>(null);
   const setupIntent = useRef<{kind:Step;body:string;id:string}|null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -90,18 +91,19 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
       if(tokens.has('invite')){
         window.history.replaceState(null,'',window.location.pathname);
         const token=tokens.get('token')??'', activation=tokens.get('invite')??'';
-        if([...tokens].length!==2 || !/^[A-Za-z0-9_-]{43}$/.test(token) || !/^[A-Za-z0-9_-]{43}$/.test(activation)){
-          setStep('invalid');return;
-        }
-        fragment.current=token;invite.current=activation;
+        const valid=[...tokens].length===2 && /^[A-Za-z0-9_-]{43}$/.test(token) && /^[A-Za-z0-9_-]{43}$/.test(activation);
+        fragment.current=valid?token:null;invite.current=valid?activation:null;
       }else fragment.current = takeAuthTokenFragment(window.location,window.history);
-      if (!fragment.current) {setStep('invalid');return;}
+      // Preserve an invalid result through StrictMode's second effect after
+      // the sensitive fragment has already been synchronously removed.
+      invalidFragment.current=!fragment.current;
     }
     if (fragment.current && !exchange.current) {
       exchange.current = keepFragment(fragment.current).then(() => {fragment.current=null;})
         .catch((error:unknown) => {exchange.current=null;throw error;});
     }
     async function open() {
+      if(invalidFragment.current)throw new Error('INVALID_REQUEST');
       await exchange.current;
       if (invite.current) {
         if(active)window.location.replace(`/${locale}/login?mode=invite&next=${encodeURIComponent(returnPath)}#token=${invite.current}`);
@@ -163,7 +165,8 @@ export function SundayInterestReturn({locale}:{locale:Locale}) {
         {(step==='login'||step==='registered') && <>
           <p>{step==='login'?t.signIn:t.registered}</p><a className={styles.signupLink} href={signInPath}>{t.signInAction}</a>
         </>}
-        {step==='invalid' && <p role="alert">{t.unavailable}</p>}
+        {step==='invalid' && <><p role="alert">{t.unavailable}</p><a className={styles.signupLink}
+          href={`/${locale}/florida/trips/keys`}>{locale==='he'?'בקשת קישור חדש לבירור על יום ראשון':'Request a new Sunday inquiry link'}</a></>}
         {step==='login' && <div className={styles.signup}><h2>{t.setup}</h2>
           <button type="button" className={styles.secondary} onClick={()=>setStep('register')}>{t.familySetup}</button></div>}
         {(step==='register'||step==='household') && <>

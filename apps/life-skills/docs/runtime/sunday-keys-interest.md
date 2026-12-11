@@ -21,6 +21,8 @@ Migration 0157 expands the existing Fishing schema. Use the existing individual-
 
 The campaign defaults closed. `LS_SUNDAY_KEYS_INQUIRY_ENABLED` requires both existing individual-trips switches and native workspace admission. An authorized owner can separately preview the queue with `LS_FISHING_SUNDAY_KEYS_OWNER_ENABLED`. The consent text and data-retention terms still need owner review before collection.
 
-The email handoff applies only to the newly committed request. `LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED` and the purpose-specific `LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON` use the existing pinned workspace, owner, database, TLS and sender controls. A pending delivery retains the inquiry. An unknown result requires individual reconciliation before another attempt. Review the new path without enabling production mail.
+The email handoff applies only to the newly committed request. `LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED` and the purpose-specific `LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON` use the existing pinned workspace, owner, database, TLS and sender controls. A pending delivery retains the inquiry. An unknown result requires individual reconciliation before another attempt.
+
+The return link lets an existing parent sign in or a first-time parent request native account activation. The activation message requires both the Sunday and registration mail admissions. After signing in, a new parent can create an adult household profile and explicitly select the family for the inquiry. Existing sign-in offers account recovery. An expired inquiry link can be replaced by submitting the Sunday form again. Exercise delivery with the isolated test transport during review.
 
 To withdraw the campaign, close collection and its mail admission. Keep owner access available for previously saved requests and retain the additive tables, historical bookings and receipts. Do not process a backlog when reopening.

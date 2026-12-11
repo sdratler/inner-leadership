@@ -29,7 +29,7 @@ async function handle(request:Request){
     catch{console.error('FISHING_INTEREST_SCHEDULING_FAILED');}
    }
   }
-  try{await scheduleRegistrationDelivery(canonical,response,runtime.identity,process.env,after,runtime.registrationAdmission);}catch{console.error('FISHING_REGISTRATION_SCHEDULING_FAILED');}
+  try{await scheduleRegistrationDelivery(canonical,response,runtime.identity,process.env,after,runtime.registrationAdmission,runtime.interestMailAllowed);}catch{console.error('FISHING_REGISTRATION_SCHEDULING_FAILED');}
   scheduleOperational(runtime);
   return response;
  }catch{return tripFailureResponse(new AppError('UNAVAILABLE'),newRequestId());}

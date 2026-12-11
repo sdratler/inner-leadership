@@ -39,5 +39,5 @@ export async function individualTripsRuntime(){
   ...(purchase?{purchases:new TripPurchases(trips,purchase.issuer,purchase.provider),purchaseWebhook:new TripPurchaseWebhook(trips,purchase.provider,purchase.webhookSecret,purchase.accountId,true)}:{}),
   ...(chat?{chat}:{}),...(siteChat?{siteChat}:{})});
  return{identity,config,trips,http,registrationAdmission,operationalAdmission,chat,siteChat,committed,settlementCommitted,
-  committedInterest,deliverInterestMail:providers.interestMail,providerAvailability:providers.availability};
+  committedInterest,deliverInterestMail:providers.interestMail,interestMailAllowed:providers.interestMailAllowed,providerAvailability:providers.availability};
 }

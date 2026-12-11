@@ -37,7 +37,7 @@ export async function SundayKeysOwnerQueue({ service, actor, config, locale, cur
         <p><time dateTime={inquiry.receivedAt}>{date.format(new Date(inquiry.receivedAt))}</time>{' · '}
           {inquiry.verified === 0 ? (he ? 'ממתין לאימות' : 'Awaiting verification')
             : (he ? `${inquiry.verified} מתוך ${inquiry.requests} בקשות אומתו` : `${inquiry.verified} of ${inquiry.requests} requests verified`)}</p>
-        <bdi style={{overflowWrap:'anywhere'}}>{inquiry.email}</bdi>
+        <bdi className={styles.inquiryEmail}>{inquiry.email}</bdi>
         {inquiry.pickupArea && <p>{sundayPickupLabels[inquiry.pickupArea][locale]}</p>}
       </li>)}</ul> : <p>{he ? 'אין בקשות להצגה.' : 'No inquiries to show.'}</p>}
     {cursor && <a href={pageHref()}>{he ? 'לבקשות העדכניות' : 'Latest inquiries'}</a>}

@@ -91,16 +91,17 @@ export class IndividualTripsHttp {
     const token=tripCookie(request,'__Host-ls-preauth');if(!token)throw new AppError('FORBIDDEN');
     verifyCsrfToken(request.headers.get('x-csrf-token'),csrfSecret(token,config.csrfKey,'preauth'));
     await this.deps.auth.assertPreauth(token);
-    await this.limit('registration-shared-network',30,3600000);
     if(path==='/api/individual-trips/interest'){
+     await this.limit('keys-interest-campaign',30,3600000);
      const input=await readSundayKeysInterest(request);
-     await this.limit('registration-email:'+input.adultEmail,5,3600000);
+     await this.limit('keys-interest-email:'+input.adultEmail,5,3600000);
      const binding=opaqueRateLimitKey('keys-interest:'+token,config.rateLimitKey);
      try {
       const receipt=await this.deps.interest!.save(input,binding);
       return secure(successResponse(receipt,requestId,202));
      }catch(error){throw error instanceof AppError ? error : new AppError('UNAVAILABLE');}
     }
+    await this.limit('registration-shared-network',30,3600000);
     if(path.endsWith('/resend')){
      const input=await readJson(request,individualTripResendSchema);
      await this.limit('registration-email:'+input.email,5,3600000);
