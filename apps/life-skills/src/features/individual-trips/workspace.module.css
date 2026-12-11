@@ -36,3 +36,6 @@
   .intakeLinks { font-size:.9rem; }
 }
 .inquiryEmail { overflow-wrap:anywhere; }
+.inquiryFilter { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 12px; }
+.inquiryFilter label { display:grid; gap:4px; min-inline-size:0; }
+.inquiryFilter select { max-inline-size:100%; min-block-size:44px; padding-inline:8px; }

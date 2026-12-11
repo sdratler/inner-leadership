@@ -24,13 +24,13 @@ export async function SundayKeysOwnerQueue({ service, actor, config, locale, cur
   const date = new Intl.DateTimeFormat(he ? 'he-IL' : 'en-US', { timeZone: 'America/New_York', dateStyle: 'medium' });
   return <section className={styles.card} id="sunday-keys-inquiries">
     <h2>{he ? 'בקשות לטיולי יום ראשון בקיז' : 'Sunday Keys inquiries'}</h2>
-    <form action={route + anchor} method="get">
-      <label>{he ? 'אזור איסוף מועדף' : 'Preferred pickup area'}{' '}
+    <form className={styles.inquiryFilter} action={route + anchor} method="get">
+      <label>{he ? 'אזור איסוף מועדף' : 'Preferred pickup area'}
         <select name="keysArea" defaultValue={selected ?? ''}>
           <option value="">{he ? 'כל האזורים' : 'All areas'}</option>
           {Object.entries(sundayPickupLabels).map(([value, label]) => <option key={value} value={value}>{label[locale]}</option>)}
         </select>
-      </label>{' '}<button className={styles.secondary} type="submit">{he ? 'סינון' : 'Filter'}</button>
+      </label><button className={styles.secondary} type="submit">{he ? 'סינון' : 'Filter'}</button>
     </form>
     {!page ? <p>{he ? 'לא ניתן לטעון את הבקשות כרגע.' : 'The inquiries could not be loaded.'}</p>
       : page.inquiries.length ? <ul>{page.inquiries.map(inquiry => <li key={inquiry.id}>
