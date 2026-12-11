@@ -1,6 +1,7 @@
 import { parseIdentityConfig } from '../identity/config.ts';
 import { tripRuntimeConfig } from './config.ts';
 import { currentTripPublicConfig, TRIP_PUBLIC_PHOTO } from './public-photo.ts';
+import { sundayKeysInquiryEnabled } from './sunday-keys-release.ts';
 const publishedTripAssets = new Set([
  TRIP_PUBLIC_PHOTO.src,
  '/trips/past/night-fishing-2026-11-29-640.webp', '/trips/past/night-fishing-2026-11-29-899.webp',
@@ -12,7 +13,9 @@ const identityPaths=new Set(['/api/identity/csrf','/api/identity/login','/api/id
 export function individualTripReleasePath(path:string,env:Record<string,string|undefined>):boolean{
  const landing=/^\/(en|he)\/florida\/trips\/?$/.exec(path);
  if(landing)return currentTripPublicConfig(landing[1] as 'en'|'he',env)!==null;
- if(!(/^\/(en|he)\/trips(?:\/owner)?\/?$/.test(path)||/^\/api\/individual-trips(?:\/|$)/.test(path)||/^\/(en|he)\/login\/?$/.test(path)||identityPaths.has(path)))return false;
+ const sundayPage=/^\/(en|he)\/(?:florida\/trips\/keys|trips\/keys\/return)\/?$/.test(path);
+ if(sundayPage&&!sundayKeysInquiryEnabled(env))return false;
+ if(!(sundayPage||/^\/(en|he)\/trips(?:\/owner)?\/?$/.test(path)||/^\/api\/individual-trips(?:\/|$)/.test(path)||/^\/(en|he)\/login\/?$/.test(path)||identityPaths.has(path)))return false;
  try{tripRuntimeConfig(env,parseIdentityConfig(env));return true;}catch{return false;}
 }
 export function individualTripPublicAsset(path:string,method:string,env:Record<string,string|undefined>):boolean{

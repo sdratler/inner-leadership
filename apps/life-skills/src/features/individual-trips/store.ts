@@ -272,7 +272,9 @@ export class IndividualTripStore {
   const ciphertext=seal(JSON.stringify({format:'encrypted-chunks-v1',count,sha256:createHash('sha256').update(bytes).digest('hex')}),`individual-trips:${this.config.workspaceId}:${state.revision}`,this.identity.keyring);
   await tx.query('INSERT INTO ls_individual_trips.state(workspace_id,revision,payload_ciphertext,updated_at) VALUES($1,$2,$3,$4) ON CONFLICT(workspace_id) DO UPDATE SET revision=EXCLUDED.revision,payload_ciphertext=EXCLUDED.payload_ciphertext,updated_at=EXCLUDED.updated_at',[this.config.workspaceId,state.revision,ciphertext,at]);
  }
- async execute(actor:Actor,input:unknown,enrollmentConsent=false):Promise<TripReply>{return this.run(actor,input,false,enrollmentConsent);}
+ async execute(actor:Actor,input:unknown,enrollmentConsent=false,guard?:TripNativeGuard):Promise<TripReply>{
+  return this.run(actor,input,false,enrollmentConsent,undefined,guard);
+ }
  async executeGuarded(actor:Actor,input:unknown,guard:TripNativeGuard):Promise<TripReply>{return this.run(actor,input,false,false,undefined,guard);}
  /** Only request-bound delivery or verified provider adapters may call this.
   * The browser command endpoint explicitly rejects every internal command. */

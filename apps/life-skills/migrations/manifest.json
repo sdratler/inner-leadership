@@ -302,5 +302,9 @@
   {
     "name": "0156_ls_fishing_sms.sql",
     "sha256": "bb5b05169bd4b1d54f4214ff3fdbda02a296d2fd6ffec7b693a5ca0fdc5a3d50"
+  },
+  {
+    "name": "0157_ls_fishing_interests.sql",
+    "sha256": "c2f05f6c2823884d96168c7af42ea6e54b025e0439689418ab0dc23e94d41952"
   }
 ]

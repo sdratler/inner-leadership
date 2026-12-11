@@ -1,0 +1,25 @@
+.page { min-height: 100dvh; background: #fff; color: #132e46; font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+.page[dir='rtl'] { font-family: Heebo, Arial, sans-serif; }
+.shell { width: min(1080px, calc(100% - 40px)); margin-inline: auto; container-type: inline-size; }
+.content { display: grid; gap: 28px; padding-block: clamp(28px, 6vw, 84px); align-items: start; }
+.intro { min-width: 0; max-width: 49ch; }
+.intro h1 { margin: 0 0 16px; font: 600 clamp(2rem, 5vw, 3.45rem)/1.08 Georgia, serif; text-wrap: balance; overflow-wrap: break-word; }
+.page[dir='rtl'] h1 { font-family: inherit; font-weight: 700; }
+.intro p { margin: 0; }
+.intro .category { margin-block-end: 10px; color: #805c17; font-size: .9rem; font-weight: 700; }
+.intro .availability { margin-block-start: 20px; padding-inline-start: 16px; border-inline-start: 3px solid #dbb046; color: #465e70; }
+.card { width: 100%; min-width: 0; max-width: 440px; box-sizing: border-box; padding: clamp(16px, 3vw, 28px); border: 1px solid #d6e0e6; border-radius: 12px; }
+.card fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.card label { display: block; margin: 0 0 5px; font-weight: 650; }
+.card input:not([type='checkbox']), .card select { width: 100%; min-width: 0; box-sizing: border-box; min-height: 48px; margin: 0 0 20px; padding: 9px 12px; font: inherit; font-size: max(16px, 1rem); color: #132e46; background: #fff; border: 1px solid #718797; border-radius: 6px; }
+.card .consent { display: flex; align-items: start; gap: 12px; min-height: 44px; margin-bottom: 18px; font-weight: 400; cursor: pointer; }
+.consent input { width: 20px; height: 20px; flex-shrink: 0; margin: 3px 0 0; accent-color: #173b59; }
+.card button { width: 100%; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 750; color: #132e46; background: #edc961; border: 0; border-radius: 7px; cursor: pointer; }
+.card button:disabled { opacity: .65; cursor: default; }
+.error,.receipt { margin: 0 0 20px; overflow-wrap: break-word; }
+.error { color: #862f20; }
+.receipt { font-size: 1.15rem; font-weight: 700; }
+.back { display: inline-flex; align-items: center; min-height: 44px; margin-top: 10px; color: #173b59; text-underline-offset: 3px; }
+.page :focus-visible,.error:focus,.receipt:focus { outline: 3px solid #146788; outline-offset: 3px; }
+@media (max-width: 359px) { .shell { width: calc(100% - 32px); } }
+@media (min-width: 960px) { .content { grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: clamp(48px, 7vw, 100px); } }

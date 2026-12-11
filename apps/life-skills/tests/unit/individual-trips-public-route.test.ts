@@ -23,3 +23,11 @@ it('does not initialize private runtime when the public release flag is closed',
  vi.stubEnv('LS_INDIVIDUAL_TRIPS_PUBLIC_ENABLED','false');await expect(Page(request('en'))).rejects.toThrow();
  expect(individualTripsRuntime).not.toHaveBeenCalled();
 });
+it('omits the Sunday link until the destination has a valid native workspace',async()=>{
+ vi.stubEnv('LS_SUNDAY_KEYS_INQUIRY_ENABLED','true');
+ vi.stubEnv('LS_INDIVIDUAL_TRIPS_ENABLED','true');
+ vi.stubEnv('LS_INDIVIDUAL_TRIPS_WORKSPACE_ID','');
+ const page=await Page(request('en'));
+ expect(page.props.sundayInquiryOpen).toBe(false);
+ expect(renderToStaticMarkup(page)).not.toContain('/florida/trips/keys');
+});

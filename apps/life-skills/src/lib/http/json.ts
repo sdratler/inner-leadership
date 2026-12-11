@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AppError, errorEnvelope, type Envelope } from "../errors.ts";
 export const MAX_JSON_BYTES = 16_384;
 /** Bound the actual byte stream, not just the caller-supplied Content-Length. */
-export async function readJson<T>(request: Request, schema: z.ZodType<T>, maxBytes = MAX_JSON_BYTES): Promise<T> {
+export async function readJsonText(request: Request, maxBytes = MAX_JSON_BYTES): Promise<string> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new AppError("INTERNAL");
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") throw new AppError("UNSUPPORTED_MEDIA_TYPE");
@@ -23,6 +23,10 @@ export async function readJson<T>(request: Request, schema: z.ZodType<T>, maxByt
     if (error instanceof AppError) throw error;
     throw new AppError("INVALID_REQUEST");
   } finally { reader.releaseLock(); }
+  return text;
+}
+export async function readJson<T>(request: Request, schema: z.ZodType<T>, maxBytes = MAX_JSON_BYTES): Promise<T> {
+  const text = await readJsonText(request, maxBytes);
   let input: unknown;
   try { input = JSON.parse(text); } catch { throw new AppError("INVALID_REQUEST"); }
   const result = schema.safeParse(input);

@@ -4,13 +4,15 @@ import { z } from 'zod';
 import { AppError } from '../../lib/errors.ts';
 import type { IdentityConfig } from '../identity/config.ts';
 import type { IdentityStore } from '../identity/store.ts';
-import { parseGmailAuthConfig } from '../../providers/email/gmail.ts';
+import { GmailAuthTransport, parseGmailAuthConfig } from '../../providers/email/gmail.ts';
 import type { TripRuntimeConfig } from './config.ts';
 import { INDIVIDUAL_TRIP_REGISTRATION_VERSION } from './registration-service.ts';
 import type { RegistrationMailAdmission } from './registration-mail.ts';
 import { TRIP_OPERATIONAL_MAIL_VERSION, type TripOperationalMailAdmission } from './operational-mail.ts';
 import { StripeTripInvoiceLookup, type TripInvoiceProvider } from './invoice-provider.ts';
 import { StripeTripInvoiceIssuer, type TripInvoiceIssuer } from './invoice-issuer.ts';
+import { deliverSundayInterestMail, SUNDAY_INTEREST_MAIL_PURPOSE } from './interest-mail.ts';
+import { sundayKeysInquiryEnabled } from './sunday-keys-release.ts';
 
 export const TRIP_INVOICE_LOOKUP_PURPOSE = 'fishing-trip-invoice-lookup-v1';
 export const TRIP_PURCHASE_PURPOSE = 'fishing-trip-purchase-v1';
@@ -29,6 +31,7 @@ const common = {
 const mail = { ...common, provider: z.literal('gmail'), sender: z.literal('office@bneineviimacademy.org') };
 export const tripRegistrationAdmissionSchema = z.strictObject({ ...mail, purpose: z.literal(INDIVIDUAL_TRIP_REGISTRATION_VERSION) });
 export const tripOperationalAdmissionSchema = z.strictObject({ ...mail, purpose: z.literal(TRIP_OPERATIONAL_MAIL_VERSION) });
+const interestAdmissionSchema = z.strictObject({ ...mail, purpose: z.literal(SUNDAY_INTEREST_MAIL_PURPOSE) });
 export const tripInvoiceAdmissionSchema = z.strictObject({ ...common, purpose: z.literal(TRIP_INVOICE_LOOKUP_PURPOSE), provider: z.literal('stripe'),
   accountId: z.string().regex(/^acct_[A-Za-z0-9]+$/), livemode: z.literal(true), restrictedKeyEnv: z.literal('LS_INDIVIDUAL_TRIPS_STRIPE_RESTRICTED_KEY') });
 type Common = z.infer<z.ZodObject<typeof common>>;
@@ -39,6 +42,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 type Identity = { config: IdentityConfig; store: IdentityStore };
 type Availability = 'disabled' | 'unavailable' | 'configured';
 export interface TripProviderConfiguration {
+  interestMail?: (operationId:string)=>ReturnType<typeof deliverSundayInterestMail>;
+  interestMailAllowed?: ()=>boolean;
   effectStore: IdentityStore | null;
   registrationAdmission: RegistrationMailAdmission | null;
   operationalAdmission: TripOperationalMailAdmission | null;
@@ -92,6 +97,26 @@ export function tripProviderConfiguration(identity: Identity, config: TripRuntim
       result.effectStore ??= store;
       result.availability[name] = 'configured';
     } catch { /* This purpose alone stays closed. Never expose parsed secrets. */ }
+  }
+  if(sundayKeysInquiryEnabled(env) && env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED==='true'){
+    try {
+      const raw=env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON;
+      const pin=interestAdmissionSchema.parse(JSON.parse(raw??''));
+      const gmail=parseGmailAuthConfig(env), store=bind(pin);
+      const currentStore=()=>{
+        if(!sundayKeysInquiryEnabled(env) || env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ENABLED!=='true' ||
+          env.LS_SUNDAY_KEYS_INTEREST_EMAIL_ADMISSION_JSON!==raw || env.LS_AUTH_EMAIL_ENABLED!=='true' ||
+          env.LS_AUTH_EMAIL_PROVIDER!=='gmail' || env.LS_AUTH_EMAIL_FROM!==gmail.from ||
+          env.LS_AUTH_GOOGLE_CLIENT_ID!==gmail.clientId || env.LS_AUTH_GOOGLE_CLIENT_SECRET!==gmail.clientSecret ||
+          env.LS_AUTH_GOOGLE_REFRESH_TOKEN!==gmail.refreshToken || env.LS_INDIVIDUAL_TRIPS_WORKSPACE_ID!==pin.workspaceId ||
+          env.LS_INDIVIDUAL_TRIPS_OWNER_ACCOUNT_ID!==pin.ownerAccountId || env.LS_APP_ORIGIN!==pin.origin) return null;
+        return store.bindDatabaseTarget?.(env.LS_DATABASE_URL??'')??null;
+      };
+      result.interestMail=operationId=>deliverSundayInterestMail(identity.config,operationId,gmail.from,currentStore,
+        guard=>new GmailAuthTransport(gmail,providerFetch,'JLFA Office',guard));
+      result.interestMailAllowed=()=>currentStore()!==null;
+      result.effectStore??=store;
+    } catch { /* A missing or mismatched Sunday-mail admission holds only this purpose. */ }
   }
   const keys = TRIP_PROVIDER_ENV.invoice;
   if (env[keys.enabled] === 'true') {

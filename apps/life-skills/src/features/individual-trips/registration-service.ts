@@ -82,7 +82,8 @@ export class IndividualTripRegistrationService {
   constructor(private readonly store: IdentityStore, private readonly config: IdentityConfig,
     private readonly clock: IdentityClock) {}
 
-  async register(raw: IndividualTripRegistrationInput, requestId: string): Promise<{ accepted: true }> {
+  async register(raw: IndividualTripRegistrationInput, requestId: string,
+    guard?: (tx:SqlSession)=>Promise<boolean>): Promise<{ accepted: true }> {
     const parsed = individualTripRegistrationSchema.safeParse(raw);
     if (!parsed.success || !z.uuid().safeParse(requestId).success) throw new AppError('INVALID_REQUEST');
     if (Buffer.byteLength(JSON.stringify(raw)) > INDIVIDUAL_TRIP_INTAKE_MAX_BYTES) throw new AppError('PAYLOAD_TOO_LARGE');
@@ -95,6 +96,7 @@ export class IndividualTripRegistrationService {
     ])).digest('hex');
     await this.store.transaction(async tx => {
       await lockWorkspace(tx, this.config.workspaceId);
+      if (guard && !await guard(tx)) return;
       const replay = await one<{ digest: string }>(tx, `SELECT request_digest AS digest
         FROM ls_individual_trips.registration_receipts WHERE workspace_id=$1 AND operation_id=$2 FOR UPDATE`,
       [this.config.workspaceId, input.operationId]);

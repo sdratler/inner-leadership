@@ -100,7 +100,8 @@ export function proxy(request: NextRequest) {
   const gallery = publicGallery ? (request.headers.get('x-jlfa-public-site') === 'bna-v1' ? 'gateway' : 'native') : undefined;
   const headers = securityHeaders(nonce, env.NODE_ENV === "development", env.LS_APP_ORIGIN.startsWith("https:"), gallery);
   const tripsPath=individualTripReleasePath(pathname,process.env);
-  if((/^\/(en|he)\/trips(?:\/|$)/.test(pathname)||/^\/api\/individual-trips(?:\/|$)/.test(pathname)||/^\/(en|he)\/florida\/trips\/?$/.test(pathname))&&!tripsPath)return decorate(new NextResponse(null,{status:404}),headers);
+  const sundayInquiryPage=/^\/(en|he)\/florida\/trips\/keys\/?$/.test(pathname);
+  if((sundayInquiryPage||/^\/(en|he)\/trips(?:\/|$)/.test(pathname)||/^\/api\/individual-trips(?:\/|$)/.test(pathname)||/^\/(en|he)\/florida\/trips\/?$/.test(pathname))&&!tripsPath)return decorate(new NextResponse(null,{status:404}),headers);
   if (pathname === "/fish" || pathname === "/fish/") {
     if (!["GET", "HEAD"].includes(request.method)) return decorate(new NextResponse(null, { status:405 }),headers);
     return decorate(NextResponse.redirect(new URL("/en/florida/seminar",env.LS_APP_ORIGIN)),headers);
@@ -116,7 +117,7 @@ export function proxy(request: NextRequest) {
   // public intake/login and foundation preview outside this data-page selector.
   // The explicitly synthetic sample retains its separate preview perimeter and
   // ordinary role gate; it cannot load operational aggregates or real records.
-  const privateDataPage = /^\/(he|en)\/(?:trips|app|family|workspace|parent|client|practitioner|attendance|calendar|checkins|commitments|forms|goals|home-practice|payments|progress|resources|updates)(?:\/|$)/.test(pathname)||/^\/api\/individual-trips(?:\/|$)/.test(pathname);
+  const privateDataPage = sundayInquiryPage||/^\/(he|en)\/(?:trips|app|family|workspace|parent|client|practitioner|attendance|calendar|checkins|commitments|forms|goals|home-practice|payments|progress|resources|updates)(?:\/|$)/.test(pathname)||/^\/api\/individual-trips(?:\/|$)/.test(pathname);
   // These data pages/APIs depend on strict canonical HTTPS forwarding. Validate the original
   // transport before the request-header rewrite below can hide an invalid chain.
   // Forwarding never grants a session, role, case or audience permission.

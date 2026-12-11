@@ -16,6 +16,7 @@ export function loginReturnDestination(locale: Locale, role: Role, requested: st
   if (!root) return null;
   const defaultPath = role === "practitioner" ? `${root}/calendar` : role === "parent" ? `${root}/schedule` : root;
   if (!requested || requested.length > 2048 || !requested.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(requested)) return defaultPath;
+  if (role === 'parent' && requested === `/${locale}/trips/keys/return`) return requested;
   try {
     const url = new URL(requested, "https://life-skills.invalid");
     // Both Fishing entrances are safe parent landing pages after a parent

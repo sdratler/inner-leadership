@@ -1,0 +1,41 @@
+export const sundayPickupLabels = {
+  north_miami_beach: {en: 'North Miami Beach', he: 'נורת מיאמי ביץ׳'},
+  boca: {en: 'Boca Raton', he: 'בוקה רטון'},
+  hollywood: {en: 'Hollywood', he: 'הוליווד'},
+  miami_beach: {en: 'Miami Beach', he: 'מיאמי ביץ׳'},
+} as const;
+
+export const sundayInquiryCopy = {
+  en: {
+    category: 'Trip inquiry',
+    title: 'Sunday fishing in the Florida Keys',
+    intro: 'We’re planning a day of bridge fishing for boys. We’ll bring the rods and tackle. Please pack lunch for your son.',
+    noDates: 'No Sunday dates are open yet. Leave your email and we’ll let you know when we have details.',
+    email: 'Parent email', pickup: 'Preferred pickup area (optional)', noPreference: 'No preference',
+    consent: 'I’m a parent or guardian. You may email me about this trip.',
+    submit: 'Send me Sunday trip details', saving: 'Saving…', retry: 'Retry the same request',
+    invalid: 'Enter a valid email and confirm we can reply.',
+    saved: 'We saved your request. No seat is reserved and there’s no charge.',
+    unknown: 'We couldn’t confirm the save. Try again with the same details.',
+    limited: 'There have been several requests. Wait a minute before trying again.',
+    closed: 'Sunday inquiries are closed right now.',
+    conflict: 'This request could not be confirmed. Return to the trip page for the current information.',
+    tripPage: 'Back to fishing trips',
+  },
+  he: {
+    category: 'בירור לגבי טיול',
+    title: 'דיג ביום ראשון בפלורידה קיז',
+    intro: 'אנחנו מתכננים יום דיג מהגשר לבנים. אנחנו נביא חכות וציוד דיג. אנא שלחו עם בנכם ארוחת צהריים.',
+    noDates: 'עדיין אין תאריכים פתוחים לימי ראשון. השאירו כתובת דוא״ל ונעדכן כשיהיו פרטים.',
+    email: 'דוא״ל של הורה', pickup: 'אזור איסוף מועדף (לא חובה)', noPreference: 'אין העדפה',
+    consent: 'אני הורה או אפוטרופוס ומאשר/ת לקבל דוא״ל בקשר לטיול הזה.',
+    submit: 'שלחו לי פרטים על טיולי יום ראשון', saving: 'שומרים…', retry: 'ניסיון חוזר לאותה בקשה',
+    invalid: 'הזינו כתובת דוא״ל תקינה ואשרו שנוכל להשיב.',
+    saved: 'הבקשה נשמרה. לא נשמר מקום ואין חיוב.',
+    unknown: 'לא הצלחנו לאשר שהבקשה נשמרה. נסו שוב עם אותם פרטים.',
+    limited: 'התקבלו מספר בקשות. אנא המתינו דקה לפני ניסיון נוסף.',
+    closed: 'כרגע אי אפשר לשלוח בקשות לגבי טיולי יום ראשון.',
+    conflict: 'לא הצלחנו לאשר את הבקשה. חזרו לעמוד הטיולים לקבלת המידע העדכני.',
+    tripPage: 'חזרה לעמוד טיולי הדיג',
+  },
+} as const;

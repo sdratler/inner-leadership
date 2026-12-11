@@ -25,7 +25,7 @@ it('native reply proposal is atomic/additive; concurrent receipts/reviews preser
  const db=await historicalPracticeDatabase('0118_ls_contact_delta_history.sql'),client=await db.pool.connect(),pool=new pg.Pool({connectionString:db.url,ssl:false,max:6});
  const query=(sql:string,values?:readonly unknown[])=>client.query(sql,values?[...values]:undefined);
  try{
-  expect(db.inventory).toHaveLength(76);const index=db.inventory.findIndex(m=>m.name==='0150_ls_bna_mailbox_replies.sql');expect(index).toBe(69);
+  expect(db.inventory).toHaveLength(77);const index=db.inventory.findIndex(m=>m.name==='0150_ls_bna_mailbox_replies.sql');expect(index).toBe(69);
   const beforeFiles=db.inventory.slice(0,index),proposal=db.inventory[index]!;await migrate({query},beforeFiles,false);
   const baseline=(await query('SELECT name,checksum FROM ls_control.migrations ORDER BY name')).rows;
   expect(await readBnaMailboxRepliesSchemaStage({query})).toBe(0);
@@ -61,9 +61,9 @@ it('native reply proposal is atomic/additive; concurrent receipts/reviews preser
   expect(db.inventory.slice(index+1).map(m=>m.name)).toEqual([
     '0151_ls_academy_inquiry_email_verification.sql','0152_ls_inquiry_email_control_outbox.sql',
     '0153_ls_individual_fishing_trips.sql','0154_ls_individual_fishing_intakes.sql',
-    '0155_ls_fishing_recognition.sql','0156_ls_fishing_sms.sql',
+    '0155_ls_fishing_recognition.sql','0156_ls_fishing_sms.sql','0157_ls_fishing_interests.sql',
   ]);
-  expect(await migrate({query},db.inventory,false)).toEqual({applied:7,pending:0});expect(await migrate({query},db.inventory,false)).toEqual({applied:0,pending:0});
+  expect(await migrate({query},db.inventory,false)).toEqual({applied:8,pending:0});expect(await migrate({query},db.inventory,false)).toEqual({applied:0,pending:0});
   expect(await bnaMailboxRepliesCatalogFingerprint({query})).toBe(BNA_MAILBOX_REPLIES_CATALOG_SHA256);expect(await readBnaMailboxRepliesSchemaStage({query})).toBe(1);
   expect(bnaMailboxRepliesSchemaPlan(db.inventory,baseline,0).pending.map(p=>p.name)).toEqual([proposal.name]);
   for(const change of [

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {AppliedMigration,Migration} from './migration-plan.ts';
-import { FISHING_SMS_MIGRATION,isFishingSmsMigration,FISHING_RECOGNITION_MIGRATION,isFishingRecognitionMigration,INDIVIDUAL_TRIP_MIGRATION,INDIVIDUAL_TRIP_INTAKE_MIGRATION,isIndividualTripMigration,isIndividualTripIntakeMigration } from './individual-trip-migration.ts';
+import { FISHING_INTEREST_MIGRATION,isFishingInterestMigration,FISHING_SMS_MIGRATION,isFishingSmsMigration,FISHING_RECOGNITION_MIGRATION,isFishingRecognitionMigration,INDIVIDUAL_TRIP_MIGRATION,INDIVIDUAL_TRIP_INTAKE_MIGRATION,isIndividualTripMigration,isIndividualTripIntakeMigration } from './individual-trip-migration.ts';
 
 export const INQUIRY_EMAIL_CONTROL_MIGRATIONS=Object.freeze([
  {name:'0151_ls_academy_inquiry_email_verification.sql',sha256:'579c47ae32379edd9e850c712289cc4b13847e1c05030885d43834687eaa486e'},
@@ -20,10 +20,11 @@ export function planAfterInquiryEmailControl(sorted:readonly Migration[],applied
  if(!exact(sorted[66],{name:'0147_ls_fishing_marketing_snapshot.sql',sha256:'6419f05b3cf4d17add4f49fdb4c2eabe8f8cad2afe6f1b004398ab6f4327c755'}))return;
  if(deferred.some((item,i)=>!exact(sorted[67+i],item))||INQUIRY_EMAIL_CONTROL_MIGRATIONS.some((item,i)=>!exact(sorted[70+i],item)))return;
  const first=applied.findIndex(item=>item.name===INQUIRY_EMAIL_CONTROL_MIGRATIONS[0].name);
- const suffix=[...INQUIRY_EMAIL_CONTROL_MIGRATIONS,INDIVIDUAL_TRIP_MIGRATION,INDIVIDUAL_TRIP_INTAKE_MIGRATION,FISHING_RECOGNITION_MIGRATION,FISHING_SMS_MIGRATION];
+ const suffix=[...INQUIRY_EMAIL_CONTROL_MIGRATIONS,INDIVIDUAL_TRIP_MIGRATION,INDIVIDUAL_TRIP_INTAKE_MIGRATION,FISHING_RECOGNITION_MIGRATION,FISHING_SMS_MIGRATION,FISHING_INTEREST_MIGRATION];
  if(first<67||first>70||applied.length-first<1||applied.length-first>suffix.length)return;
  if(applied.length-first>=3&&!isIndividualTripMigration(sorted[72]))return;
  if(applied.length-first>=4&&!isIndividualTripIntakeMigration(sorted[73]))return;
+ if(applied.length-first>=7&&!isFishingInterestMigration(sorted[76]))return;
  if(applied.length-first>=6&&!isFishingSmsMigration(sorted[75]))return;
  if(applied.length-first>=5&&!isFishingRecognitionMigration(sorted[74]))return;
  if(applied.slice(0,first).some((item,i)=>item.name!==sorted[i]?.name||item.checksum!==sorted[i]?.checksum))return;

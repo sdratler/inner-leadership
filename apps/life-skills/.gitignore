@@ -2,6 +2,8 @@ node_modules/
 .next/
 out/
 coverage/
+bin/keys-interest
+bin/keys-interest.exe
 playwright-report/
 test-results/
 *.tsbuildinfo

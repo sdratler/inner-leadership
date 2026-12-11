@@ -22,7 +22,14 @@ async function handle(request:Request){
    scheduleOperational(runtime);return response;
   }
   const response=await runtime.http.handle(canonical);
-  try{await scheduleRegistrationDelivery(canonical,response,runtime.identity,process.env,after,runtime.registrationAdmission);}catch{console.error('FISHING_REGISTRATION_SCHEDULING_FAILED');}
+  const deliverInterest=runtime.deliverInterestMail;
+  if(deliverInterest && response.status===202){
+   for(const operationId of runtime.committedInterest){
+    try{after(async()=>{try{await deliverInterest(operationId);}catch{console.error('FISHING_INTEREST_MAIL_FAILED');}});}
+    catch{console.error('FISHING_INTEREST_SCHEDULING_FAILED');}
+   }
+  }
+  try{await scheduleRegistrationDelivery(canonical,response,runtime.identity,process.env,after,runtime.registrationAdmission,runtime.interestMailAllowed);}catch{console.error('FISHING_REGISTRATION_SCHEDULING_FAILED');}
   scheduleOperational(runtime);
   return response;
  }catch{return tripFailureResponse(new AppError('UNAVAILABLE'),newRequestId());}
